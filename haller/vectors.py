@@ -81,7 +81,11 @@ def c_outputs(model, decoder, ink: np.ndarray) -> dict:
     z = model.logits(ink)
     logits_sha256 = hashlib.sha256(z.astype("<f4").tobytes()).hexdigest()
     model.lib.hw_log_softmax(z.ctypes.data, z.shape[1])
-    scores = decoder.scores(z)
+    # Scores of the words written in full (hw_word_scores), as recorded in the
+    # vectors and checked by SeedSigner's tests/test_handwriting_vectors.py.
+    # Decoder.scores also adds the abbreviated forms (logaddexp with a
+    # penalty), which changes the low bits of the scores of the longer words.
+    scores = decoder.raw(z)[0]
     best = np.argsort(-scores, kind="stable")[:TOP]
     return dict(logits_sha256=logits_sha256, scores_sha256=hashlib.sha256(scores.astype("<f4").tobytes()).hexdigest(),
                 words=[WORDLIST[k] for k in best], scores=[float(scores[k]) for k in best])
