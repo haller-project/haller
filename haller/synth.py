@@ -93,6 +93,86 @@ def line_prefix(rng: np.random.Generator) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Multitask grammar (Synthesizer(grammar="multitask"))
+# ---------------------------------------------------------------------------
+# One line of a seed backup as a multitask reader sees it: a word alone, a word after its line number, or a master
+# key fingerprint. Labels keep one space wherever the text has one or more (class SPACE_CLASS of haller.model);
+# punctuation is not a class and reads as a blank. Shares ( in the SeedSigner project):
+# 66 % of the real word strips hold their line number; the training mix adds 28 % of strips of words
+# alone (real GNHK words, cursive, Emuru), so that 75 % of numbered lines here give about 63 % of numbered words in
+# the mix. One fingerprint line per page at most, but 16 symbols without a dictionary: 20 % here, 14 % of the mix.
+MULTITASK_KINDS = (("word", 0.05), ("numbered", 0.75), ("fingerprint", 0.20))
+NUMBER_SEPARATORS = (("", 0.25), (".", 0.45), (")", 0.15), ("-", 0.10), (":", 0.05))
+NUMBER_ZERO_PAD = 0.15          # "07" for the numbers 1-9
+SPACES_AFTER_SEPARATOR = ((0, 0.30), (1, 0.60), (2, 0.10))   # after ".", ")", "-", ":"
+SPACES_WITHOUT_SEPARATOR = ((0, 0.15), (1, 0.70), (2, 0.15))  # number then word
+FINGERPRINT_WORDS = (("", 0.40), ("fp", 0.15), ("xfp", 0.20), ("mfp", 0.10), ("fingerprint", 0.15))
+FINGERPRINT_COLON = 0.5         # "xfp:" rather than "xfp"
+FINGERPRINT_SPACE = 0.8         # a space between the prefix and the digits
+FINGERPRINT_TWO_GROUPS = 0.25   # "1a2b 3c4d"
+
+
+def _pick(rng: np.random.Generator, table):
+    values, shares = zip(*table)
+    return values[int(rng.choice(len(values), p=np.array(shares) / sum(shares)))]
+
+
+def numbered_text(word: str, rng: np.random.Generator) -> tuple[str, dict]:
+    """A word after its line number 1-24, as written: "7 word", "07.word", "7) word", "12-  word"..."""
+    n = int(rng.integers(1, 25))
+    number = f"0{n}" if n < 10 and rng.random() < NUMBER_ZERO_PAD else str(n)
+    separator = _pick(rng, NUMBER_SEPARATORS)
+    spaces = _pick(rng, SPACES_AFTER_SEPARATOR if separator else SPACES_WITHOUT_SEPARATOR)
+    return number + separator + " " * spaces + word, dict(number=n, number_text=number, separator=separator,
+                                                          number_spaces=spaces)
+
+
+def multitask_fingerprint(rng: np.random.Generator) -> tuple[str, dict]:
+    """A fingerprint line: optional prefix (fp, xfp, mfp, fingerprint, with or without a colon), 8 hexadecimal digits
+    in one group or two groups of 4."""
+    digits = "".join("0123456789abcdef"[i] for i in rng.integers(16, size=8))
+    groups = 2 if rng.random() < FINGERPRINT_TWO_GROUPS else 1
+    if groups == 2:
+        digits = digits[:4] + " " + digits[4:]
+    prefix = _pick(rng, FINGERPRINT_WORDS)
+    colon = bool(prefix and rng.random() < FINGERPRINT_COLON)
+    space = bool(prefix and (rng.random() < FINGERPRINT_SPACE or not colon))   # "xfp1a2b..." is not written
+    text = prefix + (":" if colon else "") + (" " if space else "") + digits
+    return text, dict(fp_prefix=prefix, fp_colon=colon, fp_space=space, fp_groups=groups)
+
+
+def multitask_text(vocabulary: "Vocabulary", rng: np.random.Generator, word_rng: np.random.Generator,
+                   lower_share: float, kinds=None) -> tuple[str, str, dict]:
+    """(text written, kind, values drawn) of one line of the multitask grammar."""
+    kind = _pick(rng, MULTITASK_KINDS)
+    if kinds is not None:
+        kind = _pick(rng, kinds)
+    if kind == "number":    # a line number alone, as cut by SeedSigner's detector: "7.", "07)", "12"
+        n = int(rng.integers(1, 25))
+        number = f"0{n}" if n < 10 and rng.random() < NUMBER_ZERO_PAD else str(n)
+        separator = _pick(rng, NUMBER_SEPARATORS)
+        return number + separator, kind, dict(number=n, number_text=number, separator=separator)
+    if kind == "fingerprint":
+        text, info = multitask_fingerprint(rng)
+        r = rng.random()
+        text = text.upper() if r < 0.5 else (text.lower() if r < 0.9 else text[:1].upper() + text[1:])
+        return text, kind, info
+    words = vocabulary.bip39 if word_rng.random() < vocabulary.bip39_share else vocabulary.other
+    word = apply_case(words[word_rng.integers(len(words))], rng, lower_share)
+    if kind == "word":
+        return word, kind, {}
+    text, info = numbered_text(word, rng)
+    return text, kind, info
+
+
+def multitask_label(text: str) -> str:
+    """Lowercase letters and digits, one space wherever the text has one or more; punctuation dropped."""
+    kept = "".join(c if c.isalnum() or c == " " else "" for c in text.lower())
+    return " ".join(kept.split())
+
+
+
+# ---------------------------------------------------------------------------
 # Hands
 # ---------------------------------------------------------------------------
 def warp(img: np.ndarray, rng: np.random.Generator, strength: float) -> np.ndarray:
@@ -464,13 +544,17 @@ def photograph(line: Image.Image, size: int, rng: np.random.Generator) -> tuple[
 class Synthesizer:
 
     def __init__(self, vocabulary: Vocabulary, fonts: list, emnist: EmnistLetters, font_share: float = 0.65,
-                 lower_share: float = 0.35, per_letter_share: float = 0.5):
+                 lower_share: float = 0.35, per_letter_share: float = 0.5, grammar: str = None):
         self.vocabulary = vocabulary
         self.fonts = fonts
         self.emnist = emnist
         self.font_share = font_share
         self.lower_share = lower_share
         self.per_letter_share = per_letter_share
+        # None: words with an optional line number; "multitask": multitask_text; test sets of the multitask grammar:
+        # "numbers" (line numbers alone, as cut by the detector), "numbered" (numbered words only)
+        self.grammar = grammar
+        self.kinds = {"numbers": (("number", 1.0),), "numbered": (("numbered", 1.0),)}.get(grammar)
 
 
     def hand(self, size: float, rng: np.random.Generator):
@@ -485,19 +569,27 @@ class Synthesizer:
         word_rng if given, so that shards differing only in vocabulary share the
         same hands and photographs."""
         word_rng = word_rng or rng
-        word = self.vocabulary.word(word_rng)
-        if is_fingerprint_text(word):  # a fingerprint: no line number; upper or lower case as written
-            text = word.upper() if rng.random() < 0.5 else word
+        multitask = self.grammar in ("multitask", "numbers", "numbered")
+        info = {}
+        if multitask:
+            text, kind, info = multitask_text(self.vocabulary, rng, word_rng, self.lower_share, self.kinds)
+            word = text if kind == "fingerprint" else text.split()[-1]
         else:
-            text = line_prefix(rng) + apply_case(word, rng, self.lower_share)
+            word = self.vocabulary.word(word_rng)
+            if is_fingerprint_text(word):  # a fingerprint: no line number; upper or lower case as written
+                text = word.upper() if rng.random() < 0.5 else word
+            else:
+                text = line_prefix(rng) + apply_case(word, rng, self.lower_share)
         size = rng.uniform(36, 90)
         hand = self.hand(size, rng)
         strength = rng.uniform(0, 0.06) * size
         if TRACE is not None:
             TRACE.clear()
-            _log("text_kind", "fingerprint" if is_fingerprint_text(word) else "word")
+            _log("text_kind", kind if multitask else ("fingerprint" if is_fingerprint_text(word) else "word"))
+            for k, v in info.items():
+                _log(k, v)
             _log("case", "upper" if text.isupper() else ("lower" if text.islower() else "mixed"))
-            _log("numbered", text[:1].isdigit() and not is_fingerprint_text(word))
+            _log("numbered", kind == "numbered" if multitask else (text[:1].isdigit() and not is_fingerprint_text(word)))
             _log("spaces", text.count(" "))
             _log("size_px", size)
             _log("warp_rel", strength / size)
@@ -524,8 +616,12 @@ class Synthesizer:
                 _log("space_gap_min", gaps[ns - 1] if len(gaps) >= ns else 0.0)
         neighbors = []
         if rng.random() < 0.5:
-            neighbors = [write(line_prefix(rng) + apply_case(self.vocabulary.word(word_rng), rng, self.lower_share))
-                         for _ in range(2)]
+            if multitask:
+                neighbors = [write(multitask_text(self.vocabulary, rng, word_rng, self.lower_share)[0])
+                             for _ in range(2)]
+            else:
+                neighbors = [write(line_prefix(rng) + apply_case(self.vocabulary.word(word_rng), rng, self.lower_share))
+                             for _ in range(2)]
         _log("neighbors", bool(neighbors))
         line, (t0, t1) = compose_line(target, neighbors, int(size), rng)
         photo, scale = photograph(line, int(size), rng)
@@ -537,7 +633,7 @@ class Synthesizer:
         t0, t1 = t0 * scale, t1 * scale
         if min(bottom, t1) - max(top, t0) < 0.7 * (t1 - t0) or bottom - top > 1.6 * (t1 - t0):
             return None
-        label = "".join(c for c in text.lower() if c.isalnum())
+        label = multitask_label(text) if multitask else "".join(c for c in text.lower() if c.isalnum())
         return x, label
 
 

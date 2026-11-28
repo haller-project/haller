@@ -17,14 +17,14 @@ from multiprocessing import get_context
 import numpy as np
 from embit.bip39 import WORDLIST
 
-from . import native
+from . import native, space
 
 _engine = {}
 
 
 
 def _start(weights):
-    _engine["model"], _engine["decoder"] = native.word_model(weights), native.Decoder()
+    _engine["model"], _engine["decoder"] = space.word_model(weights), native.Decoder()
 
 
 

@@ -3,7 +3,10 @@ Word recognizer: a small fully convolutional network trained with CTC.
 
 Input: ink map of INPUT_HEIGHT x W (seedsigner.helpers.handwriting.preprocess).
 Output: for every 4 columns, log-probabilities of 37 classes: 0 is the CTC
-blank, 1-26 the letters a-z (case-insensitive), 27-36 the digits 0-9.
+blank, 1-26 the letters a-z (case-insensitive), 27-36 the digits 0-9. A
+multitask reader (haller.train --space) has a 38th class, 37: the space between
+two written tokens (line number and word, prefix and digits of a fingerprint,
+groups of digits); haller.space reads it with SeedSigner's 37-class C library.
 """
 import numpy as np
 import torch
@@ -12,11 +15,13 @@ import torch.nn.functional as F
 
 ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 NUM_CLASSES = 1 + len(ALPHABET)
+SPACE_CLASS = NUM_CLASSES          # 37, multitask readers only
 
 
 
 def encode(label: str) -> list[int]:
-    return [ALPHABET.index(c) + 1 for c in label]
+    """Class indices of a label; a space is SPACE_CLASS (only multitask labels hold spaces)."""
+    return [SPACE_CLASS if c == " " else ALPHABET.index(c) + 1 for c in label]
 
 
 
@@ -29,7 +34,7 @@ class WordNet(nn.Module):
     Batch normalization is folded into the weights at export.
     """
 
-    def __init__(self, channels=(16, 32, 64), hidden=128):
+    def __init__(self, channels=(16, 32, 64), hidden=128, classes=NUM_CLASSES):
         super().__init__()
         c1, c2, c3 = channels
 
@@ -42,7 +47,7 @@ class WordNet(nn.Module):
 
         self.b1, self.b2, self.b3, self.b4 = conv(1, c1), conv(c1, c2), conv(c2, c3), conv(c3, c3)
         self.t1, self.t2 = conv1d(2 * c3, hidden, 1), conv1d(hidden, hidden, 2)
-        self.out = nn.Conv1d(hidden, NUM_CLASSES, 1)
+        self.out = nn.Conv1d(hidden, classes, 1)
 
 
     def forward(self, x):

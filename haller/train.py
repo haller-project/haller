@@ -31,7 +31,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from . import evaluate, quantize
-from .model import WordNet, encode
+from .model import NUM_CLASSES, SPACE_CLASS, WordNet, encode
 
 
 
@@ -137,7 +137,14 @@ def device_batch(x, w, t, n, idx, augment):
 
 def load_folded(net, weights: dict):
     """Starts `net` from exported weights (batch normalization folded in): each convolution takes the folded
-    weights, its batch normalization the identity and the folded bias."""
+    weights, its batch normalization the identity and the folded bias. A multitask net (38 classes) started from
+    a 37-class reader gets the space class as a copy of the blank row, its bias lowered by 3 (a space is rarer
+    than a blank)."""
+    rows = net.out.weight.shape[0]
+    if weights["out.weight"].shape[0] == NUM_CLASSES and rows == NUM_CLASSES + 1:
+        weights = dict(weights)
+        weights["out.weight"] = np.concatenate([weights["out.weight"], weights["out.weight"][:1]], 0)
+        weights["out.bias"] = np.concatenate([weights["out.bias"], weights["out.bias"][:1] - 3.0], 0)
     with torch.no_grad():
         for name in ("b1", "b2", "b3", "b4", "t1", "t2"):
             conv, bn = getattr(net, name)[0], getattr(net, name)[1]
@@ -159,6 +166,9 @@ def main():
                    help="evaluation strips (x, w, y, optional boolean `reel`: strips of real photos, a test set)")
     p.add_argument("--channels", type=int, nargs=3, default=[16, 32, 64])
     p.add_argument("--hidden", type=int, default=128)
+    p.add_argument("--space", action="store_true",
+                   help="multitask reader: a 38th output class for the space between tokens (labels with spaces: "
+                        "haller.synth grammar 'multitask'); without it, a label holding a space is an error")
     p.add_argument("--epochs", type=int, default=10)
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--lr", type=float, default=2e-3)
@@ -204,7 +214,11 @@ def main():
         va = np.load(a.val)
         va_x, va_w, va_y = va["x"], va["w"].astype(np.int64), [str(y) for y in va["y"]]
 
-    net = WordNet(a.channels, a.hidden).to(device)
+    if not a.space:
+        for s in a.shards:
+            if any(" " in str(y) for y in np.load(s)["y"]):
+                p.error(f"{s}: labels with spaces need --space")
+    net = WordNet(a.channels, a.hidden, NUM_CLASSES + 1 if a.space else NUM_CLASSES).to(device)
     if a.init:
         load_folded(net, dict(np.load(a.init)))
     print("parameters", sum(p.numel() for p in net.parameters()), flush=True)
@@ -237,7 +251,7 @@ def main():
             if score >= best:  # selection on simulated photos only; real photos are a test set
                 best = score
                 np.savez(a.out, **weights)
-                json.dump(dict(channels=a.channels, hidden=a.hidden, epoch=epoch + 1, epochs=a.epochs, lr=a.lr,
+                json.dump(dict(channels=a.channels, hidden=a.hidden, space=a.space, epoch=epoch + 1, epochs=a.epochs, lr=a.lr,
                                select=a.select, simulated=sim, real=real, val=val),
                           open(a.out.replace(".npz", ".json"), "w"), indent=1)
         pending.clear()
