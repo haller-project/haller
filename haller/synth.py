@@ -552,9 +552,11 @@ class Synthesizer:
         self.lower_share = lower_share
         self.per_letter_share = per_letter_share
         # None: words with an optional line number; "multitask": multitask_text; test sets of the multitask grammar:
-        # "numbers" (line numbers alone, as cut by the detector), "numbered" (numbered words only)
+        # "numbers" (line numbers alone, as cut by the detector), "numbered" (numbered words only); "words": words
+        # alone of the multitask grammar, added to its lots to set the share of words without a number per style
         self.grammar = grammar
-        self.kinds = {"numbers": (("number", 1.0),), "numbered": (("numbered", 1.0),)}.get(grammar)
+        self.kinds = {"numbers": (("number", 1.0),), "numbered": (("numbered", 1.0),),
+                      "words": (("word", 1.0),)}.get(grammar)
 
 
     def hand(self, size: float, rng: np.random.Generator):
@@ -569,7 +571,7 @@ class Synthesizer:
         word_rng if given, so that shards differing only in vocabulary share the
         same hands and photographs."""
         word_rng = word_rng or rng
-        multitask = self.grammar in ("multitask", "numbers", "numbered")
+        multitask = self.grammar in ("multitask", "numbers", "numbered", "words")
         info = {}
         if multitask:
             text, kind, info = multitask_text(self.vocabulary, rng, word_rng, self.lower_share, self.kinds)
