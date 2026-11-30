@@ -18,9 +18,23 @@ simulated score (with --val, the best mean of the simulated and VAL scores).
 The learning rate follows a one-cycle schedule over --epochs; --stop-after N
 ends the run after epoch N with the schedule unchanged, so that epoch N of a
 longer schedule is reproduced without training the remaining epochs.
+
+--schedule wsd (warmup-stable-decay, needs --val): linear warmup over
+--warmup epochs, then the constant rate --lr with no planned end; VAL is
+read every --eval-every epoch (best path reading of every VAL strip by the
+float network, without dictionary: a finer signal than the BIP39 score of the
+epochs, which counts only the BIP39 words of VAL), and the decay starts when the mean of the last
+two VAL scores (the smoothed score) has not exceeded its best value before the
+last --patience evaluations by more than --min-gain points, after at least
+--min-epochs epochs, or at the latest after --epochs epochs (the cap of the
+stable phase), or when the file --decay-file exists. The decay is linear to 0
+over --decay-frac times the steps already done; the run ends with it and the
+weights of its last step are written. The trigger and every VAL score are
+written to OUT.json (field "wsd").
 """
 import argparse
 import json
+import math
 import os
 import threading
 import time
@@ -31,7 +45,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from . import evaluate, quantize
-from .model import NUM_CLASSES, SPACE_CLASS, WordNet, encode
+from .model import ALPHABET, NUM_CLASSES, SPACE_CLASS, WordNet, encode
 
 
 
@@ -189,6 +203,18 @@ def main():
                         "batches and targets as without it (padded targets: the same CTC loss)")
     p.add_argument("--init", help="float weights (OUT.npz of a previous training) to start from")
     p.add_argument("--keep-epochs", action="store_true", help="also write the weights of every epoch (OUT_eN.npz)")
+    p.add_argument("--schedule", choices=("onecycle", "wsd"), default="onecycle",
+                   help="learning-rate schedule: one-cycle over --epochs (default), or warmup-stable-decay with a "
+                        "decay triggered by the VAL score (--epochs is then the cap of the stable phase)")
+    p.add_argument("--warmup", type=float, default=0.5, help="wsd: epochs of linear warmup from --lr / 25 to --lr")
+    p.add_argument("--eval-every", type=float, default=0.5, help="wsd: epochs between two readings of VAL")
+    p.add_argument("--min-gain", type=float, default=0.2,
+                   help="wsd: points of VAL (smoothed over two readings) to gain within --patience readings")
+    p.add_argument("--patience", type=int, default=4, help="wsd: readings of VAL without the gain --min-gain")
+    p.add_argument("--min-epochs", type=float, default=3, help="wsd: no decay before this epoch")
+    p.add_argument("--decay-frac", type=float, default=0.12,
+                   help="wsd: length of the decay, as a share of the steps done when it starts")
+    p.add_argument("--decay-file", help="wsd: the decay starts at the next reading of VAL once this file exists")
     p.add_argument("--deterministic", action="store_true",
                    help="bit-identical runs on the same hardware and software: deterministic GPU kernels, "
                         "CTC loss computed on the CPU (about 10 %% slower)")
@@ -196,6 +222,9 @@ def main():
     last_epoch = a.epochs if a.stop_after is None else a.stop_after
     if not 1 <= last_epoch <= a.epochs:
         p.error("--stop-after must be between 1 and --epochs")
+    wsd = a.schedule == "wsd"
+    if wsd and (not a.val or a.stop_after is not None or a.select != "last"):
+        p.error("--schedule wsd needs --val, --select last and no --stop-after")
 
     if a.deterministic:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when cuBLAS is first used
@@ -223,9 +252,23 @@ def main():
         load_folded(net, dict(np.load(a.init)))
     print("parameters", sum(p.numel() for p in net.parameters()), flush=True)
     sizes = [len(np.load(s)["w"]) for s in a.shards]
-    steps = a.epochs * sum(n // a.batch for n in sizes)
+    epoch_steps = sum(n // a.batch for n in sizes)
+    steps = a.epochs * epoch_steps
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps, pct_start=0.1)
+    # warmup-stable-decay: state read by the rate factor at every step
+    plan = dict(warmup=max(1, round(a.warmup * epoch_steps)), every=max(1, round(a.eval_every * epoch_steps)),
+                cap=steps, start=None, length=None, reason=None, readings=[])
+    if wsd:
+        def factor(step):
+            if step < plan["warmup"]:
+                return 1 / 25 + (1 - 1 / 25) * step / plan["warmup"]
+            if plan["start"] is None:
+                return 1.0
+            return max(0.0, 1 - (step - plan["start"]) / plan["length"])
+        sched = torch.optim.lr_scheduler.LambdaLR(opt, factor)
+        last_epoch = math.ceil(a.epochs * (1 + a.decay_frac)) + 1  # loop bound; the decay ends the run before
+    else:
+        sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps, pct_start=0.1)
     ctc = nn.CTCLoss(blank=0, zero_infinity=True)
     best, t0 = -1.0, time.time()
     pending = []
@@ -256,7 +299,54 @@ def main():
                           open(a.out.replace(".npz", ".json"), "w"), indent=1)
         pending.clear()
 
+    def greedy_val():
+        """Share (%) of the VAL strips whose best path reading by the float network (no dictionary, spaces dropped)
+        is their label: every VAL word counts, not only the BIP39 words of the epoch score."""
+        net.eval()
+        hits = 0
+        with torch.no_grad():
+            for i in range(0, len(va_y), 512):
+                idx = np.arange(i, min(i + 512, len(va_y)))
+                xb = torch.from_numpy(va_x[idx]).to(device).float().div_(255).unsqueeze(1)
+                wb = torch.from_numpy(va_w[idx]).to(device)
+                width = min(va_x.shape[2], (int(wb.max()) + 19) // 4 * 4)
+                best = net(xb[..., :width]).argmax(1).cpu().numpy()
+                frames = torch.clamp(wb // 4, 1, best.shape[1]).cpu().numpy()
+                for k, j in enumerate(idx):
+                    out, prev = [], 0
+                    for c in best[k, :frames[k]]:
+                        if c != prev and 0 < c < NUM_CLASSES:
+                            out.append(ALPHABET[c - 1])
+                        prev = c
+                    hits += "".join(out) == va_y[j].replace(" ", "").lower()
+        net.train()
+        return 100 * hits / len(va_y)
+
+    def read_val(step):
+        """wsd: greedy VAL score of the current weights, and start of the decay when it is due."""
+        val = greedy_val()
+        r = plan["readings"]
+        r.append(dict(step=step, epoch=round(step / epoch_steps, 3), val=round(val, 2),
+                      smoothed=round((val + r[-1]["val"]) / 2 if r else val, 3)))
+        reason = None
+        if plan["start"] is None:
+            k = a.patience
+            if len(r) > k + 1 and step >= a.min_epochs * epoch_steps:
+                before = max(x["smoothed"] for x in r[1:-k])
+                if max(x["smoothed"] for x in r[-k:]) < before + a.min_gain:
+                    reason = "plateau"
+            if a.decay_file and os.path.exists(a.decay_file):
+                reason = "file"
+            if step >= plan["cap"]:
+                reason = "cap"
+            if reason:
+                plan.update(start=step, length=max(1, round(a.decay_frac * step)), reason=reason)
+        print(f"wsd step {step} epoch {step / epoch_steps:.2f} val {val:.2f} % smoothed {r[-1]['smoothed']:.2f} "
+              f"lr {opt.param_groups[0]['lr']:.2e}" + (f" decay from {plan['start']} over {plan['length']} steps "
+                                                       f"({reason})" if reason else ""), flush=True)
+
     evaluation = None
+    step, done = 0, False
     for epoch in range(last_epoch):
         loss_sum, n_batches = torch.zeros((), device=device), 0
         order_shards = rng.permutation(len(a.shards))
@@ -289,7 +379,16 @@ def main():
                 sched.step()
                 loss_sum += loss.detach().to(device)
                 n_batches += 1
+                step += 1
+                if wsd:
+                    if plan["start"] is None and (step % plan["every"] == 0 or step >= plan["cap"]):
+                        read_val(step)
+                    if plan["start"] is not None and step >= plan["start"] + plan["length"]:
+                        done = True
+                        break
             del shard
+            if done:
+                break
         weights = net.export()
         if a.keep_epochs:
             np.savez(a.out.replace(".npz", f"_e{epoch + 1}.npz"), **weights)
@@ -304,9 +403,19 @@ def main():
         else:
             evaluate_epoch(epoch, weights, loss)
             keep_best()
+        if done:
+            break
     if evaluation is not None:
         evaluation.join()
         keep_best()
+    if wsd:
+        info = json.load(open(a.out.replace(".npz", ".json")))
+        info["wsd"] = dict(steps=step, epochs=round(step / epoch_steps, 3), epoch_steps=epoch_steps,
+                           decay_start=plan["start"], decay_steps=plan["length"], reason=plan["reason"],
+                           warmup_steps=plan["warmup"], eval_every_steps=plan["every"], min_gain=a.min_gain,
+                           patience=a.patience, min_epochs=a.min_epochs, cap_epochs=a.epochs,
+                           decay_frac=a.decay_frac, readings=plan["readings"])
+        json.dump(info, open(a.out.replace(".npz", ".json"), "w"), indent=1)
 
 
 if __name__ == "__main__":
