@@ -34,6 +34,11 @@ INPUT_SIZE = (288, 384)   # width, height
 OUTPUT_SIZE = (144, 192)
 CHANNELS = 11
 WORD, NUMBER, CARD, CORNERS, HEIGHT, CARD_KERNEL, LINK, PARTIAL = 0, 1, 2, (3, 4, 5, 6), 7, 8, 9, 10
+# Detector with reassigned channels (same network): channels 3-6
+# hold the fingerprint line (prefix included), the check code line, the text outside the list (titles, notes,
+# security words, hints, printed text) and the crossed-out words, instead of the card corners; channel 0 holds the
+# words of the seed only; channel 7 the height of every text kernel.
+FINGERPRINT, CODE, OUTSIDE, CROSSED = REASSIGNED = (3, 4, 5, 6)
 HEIGHT_SCALE = 8.0
 
 # (name, input tensors, output channels, max pooling after the convolution)
