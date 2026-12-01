@@ -147,6 +147,9 @@ def multitask_text(vocabulary: "Vocabulary", rng: np.random.Generator, word_rng:
     kind = _pick(rng, MULTITASK_KINDS)
     if kinds is not None:
         kind = _pick(rng, kinds)
+    if kind == "code":
+        text, info = code_text(rng)
+        return apply_case(text, rng, lower_share), kind, info
     if kind == "number":    # a line number alone, as cut by SeedSigner's detector: "7.", "07)", "12"
         n = int(rng.integers(1, 25))
         number = f"0{n}" if n < 10 and rng.random() < NUMBER_ZERO_PAD else str(n)
@@ -163,6 +166,26 @@ def multitask_text(vocabulary: "Vocabulary", rng: np.random.Generator, word_rng:
         return word, kind, {}
     text, info = numbered_text(word, rng)
     return text, kind, info
+
+
+# Check code lines (Synthesizer(grammar="code")): the six letters of the Word Check Code (MCC draft 0.3.0,
+# alphabet of 16 capitals without vowels nor V), written as two groups of three ("RGN KXR") or joined, sometimes
+# after a label. The case follows the writing styles: capitals, lowercase, or a capital initial.
+CODE_ALPHABET = "GHJKMNPQRSTUWXYZ"
+CODE_WORDS = (("", 0.60), ("code", 0.15), ("check code", 0.08), ("check", 0.05), ("cc", 0.06), ("mcc", 0.06))
+CODE_COLON = 0.5          # "code:" rather than "code"
+CODE_TWO_GROUPS = 0.8     # "RGN KXR" (the form wallets display), else "RGNKXR"
+
+
+def code_text(rng: np.random.Generator) -> tuple[str, dict]:
+    """A check code line: optional label, six letters of CODE_ALPHABET in two groups of three or joined."""
+    letters = "".join(CODE_ALPHABET[i] for i in rng.integers(len(CODE_ALPHABET), size=6))
+    groups = 2 if rng.random() < CODE_TWO_GROUPS else 1
+    code = letters[:3] + " " + letters[3:] if groups == 2 else letters
+    label = _pick(rng, CODE_WORDS)
+    colon = bool(label and rng.random() < CODE_COLON)
+    text = (label + (":" if colon else "") + " " if label else "") + code
+    return text, dict(code_label=label, code_colon=colon, code_groups=groups)
 
 
 def multitask_label(text: str) -> str:
@@ -556,7 +579,7 @@ class Synthesizer:
         # alone of the multitask grammar, added to its lots to set the share of words without a number per style
         self.grammar = grammar
         self.kinds = {"numbers": (("number", 1.0),), "numbered": (("numbered", 1.0),),
-                      "words": (("word", 1.0),)}.get(grammar)
+                      "words": (("word", 1.0),), "code": (("code", 1.0),)}.get(grammar)
 
 
     def hand(self, size: float, rng: np.random.Generator):
@@ -571,11 +594,11 @@ class Synthesizer:
         word_rng if given, so that shards differing only in vocabulary share the
         same hands and photographs."""
         word_rng = word_rng or rng
-        multitask = self.grammar in ("multitask", "numbers", "numbered", "words")
+        multitask = self.grammar in ("multitask", "numbers", "numbered", "words", "code")
         info = {}
         if multitask:
             text, kind, info = multitask_text(self.vocabulary, rng, word_rng, self.lower_share, self.kinds)
-            word = text if kind == "fingerprint" else text.split()[-1]
+            word = text if kind in ("fingerprint", "code") else text.split()[-1]
         else:
             word = self.vocabulary.word(word_rng)
             if is_fingerprint_text(word):  # a fingerprint: no line number; upper or lower case as written

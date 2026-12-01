@@ -202,6 +202,10 @@ def main():
                         "one prepared by a thread; the evaluation of an epoch runs while the next one trains. Same "
                         "batches and targets as without it (padded targets: the same CTC loss)")
     p.add_argument("--init", help="float weights (OUT.npz of a previous training) to start from")
+    p.add_argument("--freeze-bn", action="store_true",
+                   help="batch normalization kept in evaluation mode during training (running statistics, those set by "
+                        "--init): the network started from folded weights computes exactly the function of those weights "
+                        "from the first step, instead of normalizing each batch by its own statistics (fine-tuning)")
     p.add_argument("--keep-epochs", action="store_true", help="also write the weights of every epoch (OUT_eN.npz)")
     p.add_argument("--schedule", choices=("onecycle", "wsd"), default="onecycle",
                    help="learning-rate schedule: one-cycle over --epochs (default), or warmup-stable-decay with a "
@@ -250,6 +254,15 @@ def main():
     net = WordNet(a.channels, a.hidden, NUM_CLASSES + 1 if a.space else NUM_CLASSES).to(device)
     if a.init:
         load_folded(net, dict(np.load(a.init)))
+
+    def train_mode():
+        net.train()
+        if a.freeze_bn:
+            for m in net.modules():
+                if isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d)):
+                    m.eval()
+
+    train_mode()
     print("parameters", sum(p.numel() for p in net.parameters()), flush=True)
     sizes = [len(np.load(s)["w"]) for s in a.shards]
     epoch_steps = sum(n // a.batch for n in sizes)
@@ -319,7 +332,7 @@ def main():
                             out.append(ALPHABET[c - 1])
                         prev = c
                     hits += "".join(out) == va_y[j].replace(" ", "").lower()
-        net.train()
+        train_mode()
         return 100 * hits / len(va_y)
 
     def read_val(step):
