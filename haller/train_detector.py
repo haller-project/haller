@@ -28,7 +28,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .detector import CARD, CARD_KERNEL, CORNERS, HEIGHT, HEIGHT_SCALE, LINK, NUMBER, PARTIAL, REASSIGNED, WORD, DetNet
+from .detector import (CARD, CARD_KERNEL, CORNERS, HEIGHT, HEIGHT_SCALE, LINK, NUMBER, PARTIAL, REASSIGNED, WORD, DetNet,
+                       folded_forward)
 
 SHARDS_IN_MEMORY = 2
 
@@ -36,7 +37,51 @@ SHARDS_IN_MEMORY = 2
 
 CHANNELS_MODE = "original"   # or "reassigned" (--channels)
 LOSS_PACK = False            # --loss-pack
+CLASS_WEIGHTS = {"fingerprint": 3.0, "code": 3.0, "outside": 3.0, "crossed": 3.0}   # --class-weights (1 + w x cible)
 HEIGHT_LOG = False           # --height-log
+CROSS = 0.0                  # --cross-penalty
+KERNEL_NEG = 0.0             # --kernel-neg
+UNCERTAINTY = False          # --task-uncertainty
+TASKS = ("word", "number", "card", "kernel", "link", "partial", "fingerprint", "code", "outside", "crossed", "height",
+         "corners")
+TASK_OF = {"cross_word": "word", "cross_number": "number"}
+DROP = set()                 # --drop-outputs: loss terms left out (ablation of outputs; the channels stay in the network)
+TEACHER = None               # --teacher: folded float weights (torch tensors on the device) of the teacher detector
+DISTILL = 1.0                # --distill: weight of the distillation terms
+GT_SHARDS = ()               # --gt-shards: substrings of the shard names whose word and height channels learn the targets
+NEW_CLASS_DILATE = 1         # pixels around the fingerprint, code and outside-text targets where the word channel is 0
+
+
+def total_loss(terms, log_var):
+    """Sum of the loss terms; with --task-uncertainty, homoscedastic uncertainty weighting (Kendall, Gal and Cipolla,
+    2018): each task t (TASKS; the cross penalty terms belong to their channel's task) weighs exp(-s_t) x L_t + s_t,
+    s_t = log sigma_t^2 learned with the network (not exported)."""
+    terms = {k: v for k, v in terms.items() if k not in DROP}
+    if log_var is None:
+        return sum(terms.values())
+    per = {}
+    for k, v in terms.items():
+        t = TASK_OF.get(k, k)
+        per[t] = per.get(t, 0) + v
+    return sum(torch.exp(-log_var[TASKS.index(t)]) * v + log_var[TASKS.index(t)] for t, v in per.items())
+
+
+def cross_masks(y, keep):
+    """--cross-penalty: per text channel (word, number, fingerprint,
+    code, outside), the pixels of the other text classes (targets known on the page) that are not its own target,
+    within the kept area: the negatives the channel confuses most (fingerprint and code fire on each other, on words
+    and on outside text)."""
+    names = ("word", "number", "fingerprint", "code", "outside")
+    chans = (WORD, NUMBER) + tuple(REASSIGNED[:3])
+    t, kn = {}, {}
+    for n, c in zip(names, chans):
+        t[n] = (y[:, c] > 127).float()
+        kn[n] = (y[:, c, :1, :1] != UNKNOWN).float() if n not in ("word", "number") else torch.ones_like(y[:, c, :1, :1])
+    out = {}
+    for n in names:
+        other = sum(t[m] * kn[m] for m in names if m != n).clamp(max=1)
+        out[n] = other * (1 - t[n]) * keep
+    return out
 
 
 def load(path):
@@ -101,17 +146,30 @@ def losses(out, y):
         inter = (p * t * keep).sum()
         dice = 1 - (2 * inter + 1) / ((p * keep).sum() + (t * keep).sum() + 1)
         terms[name] = bce * 5 + dice
+    cm = cross_masks(y, keep) if CROSS and CHANNELS_MODE == "reassigned" else None
+    if cm is not None:   # extra weight CROSS on the word / number negatives lying on another text class
+        for name, c in (("word", WORD), ("number", NUMBER)):
+            t = (y[:, c] > 127).float()
+            b = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * cm[name]
+            terms["cross_" + name] = CROSS * 5 * b.sum() / keep.sum().clamp(min=1)
     terms["card"] = F.binary_cross_entropy_with_logits(out[:, CARD], (y[:, CARD] > 127).float())
     known = (y[:, CARD_KERNEL, :1, :1] != UNKNOWN).float()   # per image
     for name, c, weight in (("kernel", CARD_KERNEL, 1.0), ("link", LINK, 3.0), ("partial", PARTIAL, 3.0)):
         t = (y[:, c] > 127).float()
-        bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * (1 + weight * t)
+        w = 1 + weight * t
+        if name == "kernel" and KERNEL_NEG:   # extra weight on the card kernel of the images without any card
+            nocard = ((y[:, CARD] > 127).flatten(1).any(1) == 0).float()[:, None, None]
+            w = w + KERNEL_NEG * nocard
+        bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * w
         terms[name] = (bce * known).sum() / (known.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
     if CHANNELS_MODE == "reassigned":
         for name, c in zip(("fingerprint", "code", "outside", "crossed"), REASSIGNED):
             kn = (y[:, c, :1, :1] != UNKNOWN).float()
             t = (y[:, c] > 127).float()
-            bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * (1 + 3.0 * t) * keep
+            w = 1 + CLASS_WEIGHTS[name] * t
+            if cm is not None and name in cm:
+                w = w + CROSS * cm[name]
+            bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * w * keep
             terms[name] = (bce * kn).sum() / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
         on = (y[:, HEIGHT] > 0).float() * keep
         terms["height"] = height_loss(out, y, on)
@@ -156,7 +214,7 @@ def losses_pack(out, y, keep):
         for name, c in zip(("fingerprint", "code", "outside", "crossed"), REASSIGNED):
             kn = (y[:, c, :1, :1] != UNKNOWN).float()
             t = (y[:, c] > 127).float()
-            b = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * (1 + 3.0 * t) * keep
+            b = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * (1 + CLASS_WEIGHTS[name] * t) * keep
             terms[name] = (b * kn).sum() / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
             if name in ("fingerprint", "outside"):   # the word map must stay off these lines
                 terms["cross_" + name] = (pw * t * kn * keep).sum() / (t * kn).sum().clamp(min=1)
@@ -168,6 +226,121 @@ def losses_pack(out, y, keep):
         on = ((y[:, WORD] > 127) | (y[:, NUMBER] > 127)).float()
     terms["height"] = height_loss(out, y, on)
     return terms
+
+
+def soft_bce(logit, target, teacher_logit):
+    """Binary cross entropy against a soft target minus the entropy of that target (a per-pixel KL divergence:
+    0 when the student logit equals the teacher's), per pixel."""
+    b = F.binary_cross_entropy_with_logits(logit, target, reduction="none")
+    return b - F.binary_cross_entropy_with_logits(teacher_logit, target, reduction="none")
+
+
+def losses_distill(out, y, tout, gt_words=False):
+    """--teacher: start from the weights of the teacher (Haller-1) and keep
+    its outputs. Channels 1 (number), 2 (card area), 8 (card kernel) and 9 (link) learn the teacher's probabilities
+    on every page; channel 0 (word) learns the teacher's probabilities except on the fingerprint, check code and
+    outside-text targets (dilated by NEW_CLASS_DILATE pixels), where it learns 0; channel 7 (height) learns the
+    teacher's height on the teacher's word and number kernels and the target height on the fingerprint, code and
+    outside-text kernels. Channels 3-6 and 10 learn the targets of the generator (reassigned channels). On the shards
+    of --gt-shards (letters in boxes, where Haller-1 is weak), the word and height channels learn the targets.
+    out, tout (B, 11, H, W): student and teacher outputs on the same augmented input; y (B, H, W, 12) uint8."""
+    y = y.permute(0, 3, 1, 2).float()
+    keep = (y[:, 11] < 128).float()
+    pt = torch.sigmoid(tout)
+    terms = {}
+    new = torch.zeros_like(keep)
+    for c in REASSIGNED[:3]:   # fingerprint, code, outside text, where the page has them
+        kn = (y[:, c, :1, :1] != UNKNOWN).float()
+        new = torch.maximum(new, (y[:, c] > 127).float() * kn)
+    if NEW_CLASS_DILATE:
+        k = 2 * NEW_CLASS_DILATE + 1
+        new = F.max_pool2d(new[:, None], k, 1, NEW_CLASS_DILATE)[:, 0]
+    if gt_words:
+        t = (y[:, WORD] > 127).float()
+        p = torch.sigmoid(out[:, WORD])
+        bce = (F.binary_cross_entropy_with_logits(out[:, WORD], t, reduction="none") * keep).sum() / keep.sum().clamp(min=1)
+        terms["word"] = bce * 5 + dice(p, t, keep)
+    else:
+        target = pt[:, WORD] * (1 - new)
+        w = (1 + 3 * new) * keep
+        terms["d_word"] = DISTILL * 5 * (soft_bce(out[:, WORD], target, tout[:, WORD].masked_fill(new > 0, -30.0))
+                                         * w).sum() / keep.sum().clamp(min=1)
+    terms["d_number"] = DISTILL * 5 * (soft_bce(out[:, NUMBER], pt[:, NUMBER], tout[:, NUMBER]) * keep).sum() \
+        / keep.sum().clamp(min=1)
+    for name, c in (("d_card", CARD), ("d_kernel", CARD_KERNEL), ("d_link", LINK)):
+        terms[name] = DISTILL * 5 * soft_bce(out[:, c], pt[:, c], tout[:, c]).mean()
+    known = (y[:, CARD_KERNEL, :1, :1] != UNKNOWN).float()
+    t = (y[:, PARTIAL] > 127).float()
+    bce = F.binary_cross_entropy_with_logits(out[:, PARTIAL], t, reduction="none") * (1 + 3 * t)
+    terms["partial"] = (bce * known).sum() / (known.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
+    for name, c in zip(("fingerprint", "code", "outside", "crossed"), REASSIGNED):
+        kn = (y[:, c, :1, :1] != UNKNOWN).float()
+        t = (y[:, c] > 127).float()
+        bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * (1 + CLASS_WEIGHTS[name] * t) * keep
+        terms[name] = (bce * kn).sum() / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
+    has_h = (y[:, HEIGHT] > 0).float() * keep
+    if gt_words:
+        terms["height"] = height_loss(out, y, has_h)
+    else:
+        terms["height"] = height_loss(out, y, has_h * new)
+        tk = ((pt[:, WORD] > 0.5) | (pt[:, NUMBER] > 0.5)).float() * (1 - new) * keep
+        terms["d_height"] = DISTILL * (torch.abs(out[:, HEIGHT] - tout[:, HEIGHT]) * tk).sum() / tk.sum().clamp(min=1)
+    return terms
+
+
+@torch.no_grad()
+def teacher_out(xb):
+    """Outputs of the teacher (float32, no autocast) on the batch xb (B, 1, H, W) in 0-1."""
+    with torch.autocast(xb.device.type, enabled=False):
+        return folded_forward(TEACHER, xb.float())
+
+
+@torch.no_grad()
+def teacher_agreement(model, sets, device):
+    """Per validation set: share of pixels where the student and the teacher agree on the sign of the logit, for the
+    distilled channels (word, number, card, card kernel, link); _pos: intersection over union of their positive
+    pixels; height_mad: mean absolute height difference on the teacher's word and number kernels."""
+    model.eval()
+    res = {}
+    names = (("word", WORD), ("number", NUMBER), ("card", CARD), ("kernel", CARD_KERNEL), ("link", LINK))
+    for name, (x, _) in sets.items():
+        agree = {}
+        hd, hn = 0.0, 0
+        for i in range(0, len(x), 32):
+            xb = torch.from_numpy(x[i:i + 32]).to(device).float().unsqueeze(1) / 255
+            s, t = model(xb), teacher_out(xb)
+            for n, c in names:
+                sp, tp = s[:, c] > 0, t[:, c] > 0
+                a = agree.setdefault(n, [0, 0])
+                a[0] += int((sp == tp).sum())
+                a[1] += sp.numel()
+                a = agree.setdefault(n + "_pos", [0, 0])
+                a[0] += int((sp & tp).sum())
+                a[1] += int((sp | tp).sum())
+            tk = (t[:, WORD] > 0) | (t[:, NUMBER] > 0)
+            hd += float((s[:, HEIGHT] - t[:, HEIGHT]).abs()[tk].sum())
+            hn += int(tk.sum())
+        res[name] = {k: round(a / max(1, b), 4) for k, (a, b) in agree.items()}
+        res[name]["height_mad"] = round(hd / max(1, hn), 4)
+    model.train()
+    return res
+
+
+def freeze_bn(model):
+    """--freeze-bn: batch normalization in evaluation mode (running statistics set by initialize())."""
+    for m in model.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.eval()
+
+
+def reset_heads(model, channels, bias=-4.0):
+    """Head rows of the given output channels drawn again (default initialization of a convolution), bias set to a
+    rare-class prior."""
+    fresh = torch.nn.Conv2d(model.head.in_channels, model.head.out_channels, 3, padding=1).to(model.head.weight.device)
+    with torch.no_grad():
+        for c in channels:
+            model.head.weight[c].copy_(fresh.weight[c])
+            model.head.bias[c] = bias
 
 
 def height_loss(out, y, on):
@@ -311,13 +484,52 @@ def main():
                         "exported, batch normalization statistics taken from the model")
     a.add_argument("--loss-pack", action="store_true", help="focal + Dice, OHEM on the card area, cross penalty (losses_pack)")
     a.add_argument("--height-log", action="store_true", help="Smooth-L1 on the log of the height")
+    a.add_argument("--class-weights", default="",
+                   help="weights w of the reassigned class losses, (1 + w x target): e.g. code=30,crossed=10,fingerprint=8 "
+                        "(default 3 for all); the rarest classes (check code: 0.04 %% of the pixels) need more")
+    a.add_argument("--cross-penalty", type=float, default=0.0,
+                   help="reassigned channels: extra weight on the negatives of each text channel (word, number, "
+                        "fingerprint, code, outside) that lie on another text class (cross_masks); 0: off")
+    a.add_argument("--kernel-neg", type=float, default=0.0,
+                   help="extra weight w on the card kernel loss of the images without any card (false card kernels "
+                        "on plain lists); 0: off")
+    a.add_argument("--task-uncertainty", action="store_true",
+                   help="weigh the tasks by learned homoscedastic uncertainty (total_loss, Kendall et al. 2018)")
+    a.add_argument("--drop-outputs", default="",
+                   help="loss terms left out, comma separated (e.g. crossed,partial): ablation of outputs that the "
+                        "harness does not use; their channels stay in the network, untrained")
+    a.add_argument("--teacher", help="float weights (.npz, batch normalization folded) of a teacher detector: channels "
+                   "0, 1, 2, 7, 8, 9 are distilled to its outputs (losses_distill); needs --channels reassigned, --fast")
+    a.add_argument("--distill", type=float, default=1.0, help="weight of the distillation terms")
+    a.add_argument("--gt-shards", default="", help="comma separated substrings of shard names whose word and height "
+                   "channels learn the targets instead of the teacher (e.g. cases_)")
+    a.add_argument("--reset-heads", default="", help="comma separated output channels whose head rows are drawn "
+                   "again after --init (e.g. 3,4,5,6,10)")
+    a.add_argument("--freeze-bn", action="store_true",
+                   help="batch normalization kept in evaluation mode during training (running statistics, those set by "
+                        "--init): the network started from folded weights computes exactly the function of those "
+                        "weights from the first step (fine-tuning)")
     a.add_argument("--fast", action="store_true",
                    help="GPU-fed loop: shards decompressed ahead by 2 threads, each shard moved once to the device, "
                         "batches and augmentation drawn on the device, losses summed on the device")
     a = a.parse_args()
-    global CHANNELS_MODE, LOSS_PACK, HEIGHT_LOG
+    global CHANNELS_MODE, LOSS_PACK, HEIGHT_LOG, CROSS, UNCERTAINTY, KERNEL_NEG
+    KERNEL_NEG = a.kernel_neg
     CHANNELS_MODE = a.channels
+    CROSS, UNCERTAINTY = a.cross_penalty, a.task_uncertainty
+    DROP.update(filter(None, a.drop_outputs.split(",")))
     LOSS_PACK, HEIGHT_LOG = a.loss_pack, a.height_log
+    global TEACHER, DISTILL, GT_SHARDS
+    DISTILL = a.distill
+    GT_SHARDS = tuple(filter(None, a.gt_shards.split(",")))
+    if a.teacher:
+        if a.channels != "reassigned" or not a.fast:
+            raise SystemExit("--teacher needs --channels reassigned and --fast")
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        TEACHER = {k: torch.from_numpy(v).to(dev) for k, v in np.load(a.teacher).items() if k != "layers"}
+    for kv in filter(None, a.class_weights.split(",")):
+        k, v = kv.split("=")
+        CLASS_WEIGHTS[k] = float(v)
     if a.fast:
         return main_fast(a)
 
@@ -337,7 +549,9 @@ def main():
         val[v.split("/")[-1]] = (x[:600], y[:600])
     sizes = [shard_size(s) for s in a.shards]
     steps = a.epochs * sum(sizes) // a.batch
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
+    log_var = torch.zeros(len(TASKS), device=device, requires_grad=True) if UNCERTAINTY else None
+    groups = [{"params": list(model.parameters())}] + ([{"params": [log_var], "weight_decay": 0.0}] if UNCERTAINTY else [])
+    opt = torch.optim.AdamW(groups, lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps + 10, pct_start=0.05)
     best = None
     t0 = time.time()
@@ -357,7 +571,7 @@ def main():
                 with torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda"):
                     out = model(augment(xb, rng))
                 terms = losses(out.float(), yb)
-                loss = sum(terms.values())
+                loss = total_loss(terms, log_var)
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
@@ -373,6 +587,8 @@ def main():
         print(f"epoch {epoch}/{a.epochs} " + " ".join(f"{k} {v / n:.4f}" for k, v in sums.items())
               + f" {time.time() - t0:.0f} s " + json.dumps({k: {m: round(u, 4) for m, u in r.items()}
                                                              for k, r in res.items()}), flush=True)
+        if log_var is not None:
+            print("task weights " + " ".join(f"{t} {float(torch.exp(-w)):.3f}" for t, w in zip(TASKS, log_var)), flush=True)
         weights = ema.export(model) if ema else model.export()
         np.savez(a.out.replace(".npz", f"_e{epoch}.npz"), **weights)
         np.savez(a.out, **weights)
@@ -395,13 +611,23 @@ def main_fast(a):
         x, _ = load(a.shards[0])
         initialize(model, dict(np.load(a.init)), torch.from_numpy(x[:96]).to(device).float().unsqueeze(1) / 255)
         del x
+    if a.reset_heads:
+        reset_heads(model, [int(c) for c in a.reset_heads.split(",")])
+    if a.freeze_bn:
+        freeze_bn(model)
     val = {}
     for v in a.val:
         x, y = load(v)
         val[v.split("/")[-1]] = (x[:600], y[:600])
+    if TEACHER is not None and val:
+        print("teacher agreement at start " + json.dumps(teacher_agreement(model, val, device)), flush=True)
+        if a.freeze_bn:
+            freeze_bn(model)
     sizes = [shard_size(s) for s in a.shards]
     steps = a.epochs * sum(sizes) // a.batch
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
+    log_var = torch.zeros(len(TASKS), device=device, requires_grad=True) if UNCERTAINTY else None
+    groups = [{"params": list(model.parameters())}] + ([{"params": [log_var], "weight_decay": 0.0}] if UNCERTAINTY else [])
+    opt = torch.optim.AdamW(groups, lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps + 10, pct_start=0.05)
     t0 = time.time()
     pool = ThreadPoolExecutor(2)
@@ -418,14 +644,19 @@ def main_fast(a):
             yg = torch.from_numpy(y).to(device, non_blocking=True)
             del x, y
             perm = torch.randperm(len(xg), device=device, generator=gen)
+            gt_words = any(g in a.shards[order[j]].split("/")[-1] for g in GT_SHARDS)
             for i in range(0, len(perm) - a.batch + 1, a.batch):
                 idx = perm[i:i + a.batch]
                 xb = xg[idx].float().unsqueeze(1) / 255
                 yb = yg[idx]
+                xa = augment_device(xb, gen)
                 with torch.autocast(device, dtype=torch.bfloat16, enabled=device == "cuda"):
-                    out = model(augment_device(xb, gen))
-                terms = losses(out.float(), yb)
-                loss = sum(terms.values())
+                    out = model(xa)
+                if TEACHER is not None:
+                    terms = losses_distill(out.float(), yb, teacher_out(xa), gt_words)
+                else:
+                    terms = losses(out.float(), yb)
+                loss = total_loss(terms, log_var)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
@@ -438,9 +669,17 @@ def main_fast(a):
                 n += 1
             del xg, yg
         res = evaluate(model, val, device)
+        if a.freeze_bn:
+            freeze_bn(model)
         print(f"epoch {epoch}/{a.epochs} " + " ".join(f"{k} {float(v) / n:.4f}" for k, v in sums.items())
               + f" {time.time() - t0:.0f} s " + json.dumps({k: {m: round(u, 4) for m, u in r.items()}
                                                              for k, r in res.items()}), flush=True)
+        if TEACHER is not None and val:
+            print(f"teacher agreement epoch {epoch} " + json.dumps(teacher_agreement(model, val, device)), flush=True)
+            if a.freeze_bn:
+                freeze_bn(model)
+        if log_var is not None:
+            print("task weights " + " ".join(f"{t} {float(torch.exp(-w)):.3f}" for t, w in zip(TASKS, log_var)), flush=True)
         weights = ema.export(model) if ema else model.export()
         np.savez(a.out.replace(".npz", f"_e{epoch}.npz"), **weights)
         np.savez(a.out, **weights)
