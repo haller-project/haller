@@ -41,6 +41,7 @@ CLASS_WEIGHTS = {"fingerprint": 3.0, "code": 3.0, "outside": 3.0, "crossed": 3.0
 HEIGHT_LOG = False           # --height-log
 CROSS = 0.0                  # --cross-penalty
 KERNEL_NEG = 0.0             # --kernel-neg
+WORD_NEG = 0.0               # --word-neg
 UNCERTAINTY = False          # --task-uncertainty
 TASKS = ("word", "number", "card", "kernel", "link", "partial", "fingerprint", "code", "outside", "crossed", "height",
          "corners")
@@ -169,6 +170,8 @@ def losses(out, y):
             w = 1 + CLASS_WEIGHTS[name] * t
             if cm is not None and name in cm:
                 w = w + CROSS * cm[name]
+            if WORD_NEG and name in ("fingerprint", "code"):   # seed word pixels: extra weight on these negatives
+                w = w + WORD_NEG * (y[:, WORD] > 127).float() * (1 - t)
             bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * w * keep
             terms[name] = (bce * kn).sum() / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
         on = (y[:, HEIGHT] > 0).float() * keep
@@ -493,6 +496,10 @@ def main():
     a.add_argument("--kernel-neg", type=float, default=0.0,
                    help="extra weight w on the card kernel loss of the images without any card (false card kernels "
                         "on plain lists); 0: off")
+    a.add_argument("--word-neg", type=float, default=0.0,
+                   help="reassigned channels: extra weight w on the fingerprint and code losses at the pixels of the "
+                        "seed words (word kernel target), which are negatives of these channels: a fingerprint or code "
+                        "line next to the first or last word must not cover it (loss weight 1 + w); 0: off")
     a.add_argument("--task-uncertainty", action="store_true",
                    help="weigh the tasks by learned homoscedastic uncertainty (total_loss, Kendall et al. 2018)")
     a.add_argument("--drop-outputs", default="",
@@ -515,6 +522,8 @@ def main():
     a = a.parse_args()
     global CHANNELS_MODE, LOSS_PACK, HEIGHT_LOG, CROSS, UNCERTAINTY, KERNEL_NEG
     KERNEL_NEG = a.kernel_neg
+    global WORD_NEG
+    WORD_NEG = a.word_neg
     CHANNELS_MODE = a.channels
     CROSS, UNCERTAINTY = a.cross_penalty, a.task_uncertainty
     DROP.update(filter(None, a.drop_outputs.split(",")))

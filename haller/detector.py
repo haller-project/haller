@@ -66,8 +66,20 @@ def scaled(f: float) -> tuple:
     return tuple((n, i, max(1, round(c * f)), p) for n, i, c, p in LAYERS)
 
 
-# Variants for capacity trials (training and float evaluation only; quantization and the C library use LAYERS)
+def resized(widths) -> tuple:
+    """LAYERS with the given output widths, in the order of LAYERS."""
+    return tuple((n, i, c, p) for (n, i, _, p), c in zip(LAYERS, widths))
+
+
+# Variants for capacity trials. Those that keep the topology of LAYERS with widths that are multiples of 4 (all but
+# deep) are quantized by this module (layers read from the weights) and read by the C library, which takes the channel
+# counts from the weights.
 ARCHS = {
+    # head reading 24 channels of d1 instead of 8 (d1 as wide as its input e1 + up(d2)); 1.45 times the
+    # multiply-accumulates
+    "head24": resized([c for _, _, c, _ in LAYERS[:-1]] + [24]),
+    # every width multiplied by about sqrt(2), rounded to a multiple of 4: 2.03 times the multiply-accumulates
+    "wide": resized([max(4, round(c * 2 ** 0.5 / 4) * 4) for _, _, c, _ in LAYERS]),
     "base": LAYERS,
     "w15": scaled(1.5),
     "w2": scaled(2.0),
@@ -76,6 +88,17 @@ ARCHS = {
                           ("e5", ("e4b",), 64, False)) + LAYERS[5:8] + (("e8b", ("e8",), 64, False),
                           ("d4", ("e6", "up:e8b"), 32, False)) + LAYERS[9:],
 }
+
+
+
+def model_layers(weights: dict) -> tuple:
+    """Layers of an exported or quantized model (its `layers` array, written by DetNet.export), LAYERS without it."""
+    if "layers" not in weights:
+        return LAYERS
+    d = json.loads(str(np.asarray(weights["layers"]).reshape(-1)[0]))   # 0-d when exported, (1,) once quantized
+    if d[-1] != [HEAD_INPUT]:
+        raise ValueError(f"head input {d[-1]} (expected {HEAD_INPUT})")
+    return tuple((n, tuple(i), c, bool(p)) for n, i, c, p in d[:-1])
 
 
 
@@ -127,10 +150,10 @@ def fetch(t, name):
 
 
 
-def folded_forward(weights: dict, x: torch.Tensor, activations: dict = None) -> torch.Tensor:
+def folded_forward(weights: dict, x: torch.Tensor, activations: dict = None, layers=LAYERS) -> torch.Tensor:
     """Output maps of the exported model (torch tensors); x in 0-1, (N, 1, 384, 288)."""
     t = {"x": x}
-    for name, inputs, _, pool in LAYERS:
+    for name, inputs, _, pool in layers:
         y = F.relu(F.conv2d(torch.cat([fetch(t, i) for i in inputs], 1), weights[name + ".weight"],
                             weights[name + ".bias"], padding=1))
         t[name] = F.max_pool2d(y, 2) if pool else y
@@ -171,13 +194,14 @@ INPUT_SCALE = 2040.0     # gray level g -> g << 3
 
 def calibrate(weights: dict, images: np.ndarray, percentile: float = 99.99) -> dict:
     """a_max of every layer output over a batch of photos (N, 384, 288) uint8."""
+    layers = model_layers(weights)
     w = {k: torch.from_numpy(v) for k, v in weights.items() if k != "layers"}
     acts = {}
     with torch.no_grad():
         for i in range(0, len(images), 16):
             t = {}
-            folded_forward(w, torch.from_numpy(images[i:i + 16, None].astype(np.float32) / 255), t)
-            for name, _, _, _ in LAYERS:
+            folded_forward(w, torch.from_numpy(images[i:i + 16, None].astype(np.float32) / 255), t, layers)
+            for name, _, _, _ in layers:
                 v = t[name].numpy().ravel()
                 acts.setdefault(name, []).append(v[np.random.default_rng(i).choice(len(v), min(len(v), 200000))])
     return {k: float(np.percentile(np.concatenate(v), percentile)) for k, v in acts.items()}
@@ -187,13 +211,14 @@ def calibrate(weights: dict, images: np.ndarray, percentile: float = 99.99) -> d
 def calibrate_channels(weights: dict, images: np.ndarray, percentile: float = 99.99) -> dict:
     """a_max of every output channel of every layer over a batch of photos (N, 384, 288) uint8: one array per layer,
     at least 1e-3 (the per-channel quantization of the detector shipped on 21/11/2026)."""
+    layers = model_layers(weights)
     w = {k: torch.from_numpy(v) for k, v in weights.items() if k != "layers"}
     acts = {}
     with torch.no_grad():
         for i in range(0, len(images), 16):
             t = {}
-            folded_forward(w, torch.from_numpy(images[i:i + 16, None].astype(np.float32) / 255), t)
-            for name, _, _, _ in LAYERS:
+            folded_forward(w, torch.from_numpy(images[i:i + 16, None].astype(np.float32) / 255), t, layers)
+            for name, _, _, _ in layers:
                 v = t[name].permute(1, 0, 2, 3).reshape(t[name].shape[1], -1).numpy()
                 sel = np.random.default_rng(i).choice(v.shape[1], min(v.shape[1], 50000))
                 acts.setdefault(name, []).append(v[:, sel])
@@ -207,6 +232,7 @@ def quantize(weights: dict, amax: dict) -> dict:
     given per channel). `amax[layer]`: a number (one output scale per layer) or an array of one range per output
     channel (one output scale per channel; the next layer takes the scale of each of its input channels in its
     weights, so the integer format and the C library are the same)."""
+    layers = model_layers(weights)
     scale = {"x": INPUT_SCALE}
     out = {}
 
@@ -221,13 +247,13 @@ def quantize(weights: dict, amax: dict) -> dict:
         return sw, b
 
     channels = {"x": 1}
-    for name, inputs, c, _ in LAYERS:
+    for name, inputs, c, _ in layers:
         channels[name] = c
 
     def weights_in_channels(i):
         return channels[i.split(":")[-1]]
 
-    for name, inputs, _, _ in LAYERS:
+    for name, inputs, _, _ in layers:
         sw, b = quant_conv(name, inputs)
         r = amax[name]
         s_out = AMAX / (np.maximum(r, 1e-6) if isinstance(r, np.ndarray) else max(r, 1e-6))
@@ -237,7 +263,7 @@ def quantize(weights: dict, amax: dict) -> dict:
     sw, b = quant_conv("head", (HEAD_INPUT,))
     out["head.scale"] = (1.0 / sw).astype(np.float32)
     out["head.bias"] = b.astype(np.float32)
-    out["amax"] = np.array([np.max(amax[n]) for n, _, _, _ in LAYERS], np.float32)
+    out["amax"] = np.array([np.max(amax[n]) for n, _, _, _ in layers], np.float32)
     out["layers"] = weights["layers"]
     return {k: np.ascontiguousarray(v) for k, v in out.items()}
 
@@ -261,7 +287,7 @@ def integer_forward(q: dict, image: np.ndarray) -> np.ndarray:
             return t[name[3:]].repeat(2, 0).repeat(2, 1)
         return t[name]
 
-    for name, inputs, _, pool in LAYERS:
+    for name, inputs, _, pool in model_layers(q):
         acc = conv(np.concatenate([get(i) for i in inputs], 2), q[name + ".weight"]) + q[name + ".bias"]
         if pool:
             h, w, c = acc.shape
@@ -295,12 +321,13 @@ def main():
     d = np.load(a.model)
     weights = {k: d[k] for k in d.files}
     images = np.load(a.shard)["x"][:a.count]
+    layers = model_layers(weights)
     if a.per_channel:
         amax = calibrate_channels(weights, images)
         print("amax (largest channel)", {k: round(float(v.max()), 3) for k, v in amax.items()})
         if a.ranges:
             r = np.load(a.ranges)
-            given = {n: r[n] for n, _, _, _ in LAYERS}
+            given = {n: r[n] for n, _, _, _ in layers}
             print("ranges of", a.ranges, "largest difference",
                   max(float(np.abs(amax[n] - given[n]).max()) for n in given))
             amax = given
@@ -311,8 +338,8 @@ def main():
         print("amax", {k: round(v, 3) for k, v in amax.items()})
         if a.ranges:
             given = np.load(a.ranges)["amax"].astype(np.float32)
-            calibrated = np.array([amax[n] for n, _, _, _ in LAYERS], np.float32)
-            amax = {n: float(v) for (n, _, _, _), v in zip(LAYERS, given)}
+            calibrated = np.array([amax[n] for n, _, _, _ in layers], np.float32)
+            amax = {n: float(v) for (n, _, _, _), v in zip(layers, given)}
             print("amax of", a.ranges, {k: round(v, 3) for k, v in amax.items()},
                   "largest difference", float(np.abs(calibrated - given).max()))
     np.savez(a.out, **quantize(weights, amax))
