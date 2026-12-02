@@ -51,6 +51,9 @@ TEACHER = None               # --teacher: folded float weights (torch tensors on
 DISTILL = 1.0                # --distill: weight of the distillation terms
 GT_SHARDS = ()               # --gt-shards: substrings of the shard names whose word and height channels learn the targets
 NEW_CLASS_DILATE = 1         # pixels around the fingerprint, code and outside-text targets where the word channel is 0
+TEACH_DIR = None             # --teacher-maps: directory of the ensemble maps of the training shards (haller.ensemble_targets)
+ENS_WEIGHT = 1.0             # --ens-weight: weight of the terms toward the ensemble maps
+ENS_TRUTH_ONLY = (CARD, CARD_KERNEL)   # channels learnt on the targets only with --teacher-maps
 
 
 def total_loss(terms, log_var):
@@ -85,9 +88,10 @@ def cross_masks(y, keep):
     return out
 
 
-def load(path):
+def load(path, teach=False):
     """x, y of a shard; y always has 12 channels, those of a 9-channel shard being filled with UNKNOWN in 8-10.
-    Reassigned channels: y rebuilt from y and yc (module docstring)."""
+    Reassigned channels: y rebuilt from y and yc (module docstring). With teach and --teacher-maps, the 11 channels
+    of the ensemble maps of the shard (haller.ensemble_targets) are appended to y (channels 12-22)."""
     d = np.load(path)
     x, y = d["x"], d["y"]
     if y.shape[-1] == 9:
@@ -102,6 +106,12 @@ def load(path):
             y[..., HEIGHT] = yc[..., 5]
         else:
             y[..., list(REASSIGNED)] = UNKNOWN
+    if teach and TEACH_DIR:
+        import os
+        t = np.load(os.path.join(TEACH_DIR, os.path.basename(path).replace(".npz", ".teach.npz")))["t"]
+        if t.shape[:3] != y.shape[:3]:
+            raise ValueError(f"ensemble maps of {path}: shape {t.shape} for targets {y.shape}")
+        y = np.concatenate([y, t], -1)
     return x, y
 
 
@@ -139,6 +149,7 @@ def losses(out, y):
     if LOSS_PACK:
         return losses_pack(out, y, keep)
     terms = {}
+    ens = y.shape[1] > 12
     for name, c in (("word", WORD), ("number", NUMBER)):
         t = (y[:, c] > 127).float()
         p = torch.sigmoid(out[:, c])
@@ -147,6 +158,8 @@ def losses(out, y):
         inter = (p * t * keep).sum()
         dice = 1 - (2 * inter + 1) / ((p * keep).sum() + (t * keep).sum() + 1)
         terms[name] = bce * 5 + dice
+        if ens:
+            terms["e_" + name] = ENS_WEIGHT * 5 * (ens_kl(out, y, c) * keep).sum() / keep.sum().clamp(min=1)
     cm = cross_masks(y, keep) if CROSS and CHANNELS_MODE == "reassigned" else None
     if cm is not None:   # extra weight CROSS on the word / number negatives lying on another text class
         for name, c in (("word", WORD), ("number", NUMBER)):
@@ -163,6 +176,9 @@ def losses(out, y):
             w = w + KERNEL_NEG * nocard
         bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * w
         terms[name] = (bce * known).sum() / (known.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
+        if ens and c not in ENS_TRUTH_ONLY:
+            terms["e_" + name] = ENS_WEIGHT * (ens_kl(out, y, c) * w * known).sum() \
+                / (known.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
     if CHANNELS_MODE == "reassigned":
         for name, c in zip(("fingerprint", "code", "outside", "crossed"), REASSIGNED):
             kn = (y[:, c, :1, :1] != UNKNOWN).float()
@@ -174,8 +190,14 @@ def losses(out, y):
                 w = w + WORD_NEG * (y[:, WORD] > 127).float() * (1 - t)
             bce = F.binary_cross_entropy_with_logits(out[:, c], t, reduction="none") * w * keep
             terms[name] = (bce * kn).sum() / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
+            if ens:
+                terms["e_" + name] = ENS_WEIGHT * (ens_kl(out, y, c) * w * keep * kn).sum() \
+                    / (kn.sum() * t.shape[1] * t.shape[2]).clamp(min=1)
         on = (y[:, HEIGHT] > 0).float() * keep
         terms["height"] = height_loss(out, y, on)
+        if ens:
+            th = y[:, 12 + HEIGHT] / (8 * HEIGHT_SCALE)
+            terms["e_height"] = ENS_WEIGHT * (torch.abs(out[:, HEIGHT] - th) * on).sum() / on.sum().clamp(min=1)
         return terms
     tc = y[:, list(CORNERS)] / 255
     w = 1 + 30 * tc
@@ -229,6 +251,13 @@ def losses_pack(out, y, keep):
         on = ((y[:, WORD] > 127) | (y[:, NUMBER] > 127)).float()
     terms["height"] = height_loss(out, y, on)
     return terms
+
+
+def ens_kl(out, y, c):
+    """--teacher-maps: per-pixel KL divergence between the probability of output channel c and that of the ensemble
+    (y channel 12 + c: 128 + 10 x logit of the ensemble probability, haller.ensemble_targets)."""
+    tl = (y[:, 12 + c] - 128) / 10
+    return soft_bce(out[:, c], torch.sigmoid(tl), tl)
 
 
 def soft_bce(logit, target, teacher_logit):
@@ -508,6 +537,13 @@ def main():
     a.add_argument("--teacher", help="float weights (.npz, batch normalization folded) of a teacher detector: channels "
                    "0, 1, 2, 7, 8, 9 are distilled to its outputs (losses_distill); needs --channels reassigned, --fast")
     a.add_argument("--distill", type=float, default=1.0, help="weight of the distillation terms")
+    a.add_argument("--teacher-maps", help="directory of the ensemble maps of the training shards "
+                   "(haller.ensemble_targets): every output channel but the card area and the card kernel learns, besides "
+                   "its target loss, a term toward the ensemble (KL per pixel with the weights of the target loss; L1 on "
+                   "the height kernels for the height); needs --channels reassigned")
+    a.add_argument("--ens-weight", type=float, default=1.0, help="weight of the terms toward the ensemble maps; with 1 "
+                   "the gradient of each logit is that of a cross entropy toward the mean of the target and of the "
+                   "ensemble probability, with twice the weight")
     a.add_argument("--gt-shards", default="", help="comma separated substrings of shard names whose word and height "
                    "channels learn the targets instead of the teacher (e.g. cases_)")
     a.add_argument("--reset-heads", default="", help="comma separated output channels whose head rows are drawn "
@@ -528,8 +564,11 @@ def main():
     CROSS, UNCERTAINTY = a.cross_penalty, a.task_uncertainty
     DROP.update(filter(None, a.drop_outputs.split(",")))
     LOSS_PACK, HEIGHT_LOG = a.loss_pack, a.height_log
-    global TEACHER, DISTILL, GT_SHARDS
+    global TEACHER, DISTILL, GT_SHARDS, TEACH_DIR, ENS_WEIGHT
     DISTILL = a.distill
+    TEACH_DIR, ENS_WEIGHT = a.teacher_maps, a.ens_weight
+    if TEACH_DIR and (a.channels != "reassigned" or a.loss_pack or a.teacher):
+        raise SystemExit("--teacher-maps needs --channels reassigned, without --loss-pack nor --teacher")
     GT_SHARDS = tuple(filter(None, a.gt_shards.split(",")))
     if a.teacher:
         if a.channels != "reassigned" or not a.fast:
@@ -568,7 +607,7 @@ def main():
         order = rng.permutation(len(a.shards))
         sums, n = {}, 0
         for g in range(0, len(order), a.shards_in_memory):
-            parts = [load(a.shards[k]) for k in order[g:g + a.shards_in_memory]]
+            parts = [load(a.shards[k], True) for k in order[g:g + a.shards_in_memory]]
             x = np.concatenate([p[0] for p in parts])
             y = np.concatenate([p[1] for p in parts])
             del parts
@@ -642,12 +681,12 @@ def main_fast(a):
     pool = ThreadPoolExecutor(2)
     for epoch in range(1, a.epochs + 1):
         order = rng.permutation(len(a.shards))
-        futs = [pool.submit(load, a.shards[k]) for k in order[:2]]
+        futs = [pool.submit(load, a.shards[k], True) for k in order[:2]]
         sums, n = {}, 0
         for j in range(len(order)):
             x, y = futs[j].result()
             if j + 2 < len(order):
-                futs.append(pool.submit(load, a.shards[order[j + 2]]))
+                futs.append(pool.submit(load, a.shards[order[j + 2]], True))
             futs[j] = None
             xg = torch.from_numpy(x).to(device, non_blocking=True)
             yg = torch.from_numpy(y).to(device, non_blocking=True)
