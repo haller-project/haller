@@ -1,0 +1,986 @@
+{
+ "version": "2026-11-22",
+ "principle": "Variety proportionate to real photos: for each factor, the distribution measured on real photos (aggregate statistics only, never a real image in training), a plausible range, the maximum share of rare cases and a rationale. A batch where a factor leaves its range beyond the tolerance, or where rare cases exceed their share, is rejected.",
+ "fields": {
+  "range": "plausible [min, max]; max_out_of_range_share: tolerance",
+  "rare": "threshold, direction (> by default), accepted max_share",
+  "unit": "counting unit (page, word)",
+  "required": "false: factor missing from the log accepted (conditional draw)",
+  "generators": "generators whose log carries this factor"
+ },
+ "factors": {
+  "max_letter_gap": {
+   "definition": "largest gap between the letters of a word, measured on the clean ink before the photo step (threshold halfway between the darkest stroke and the paper), in heights of the ink box of the word; one value per word",
+   "unit": "word",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q05": 0.0797,
+    "q50": 0.2344,
+    "q95": 0.4844,
+    "q99": 0.7056,
+    "max": 1.2292,
+    "source": "1,154 words of the real photo set, 602 in capitals; image measurement (variety/image_measures.py); all styles: q50 0.22, q99 0.66"
+   },
+   "range": [
+    0,
+    1.0
+   ],
+   "max_out_of_range_share": 0.002,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.08
+    },
+    {
+     "threshold": 0.75,
+     "max_share": 0.015
+    }
+   ],
+   "rationale": "Nobody writes a word with a gap wider than a letter; the only real cases above 0.75 are capitals written one per box (0.8-0.9)."
+  },
+  "max_letter_gap_image": {
+   "definition": "largest gap between the letters of a word, measured on the final image of a benchmark with the same function as on real photos (variety/image_measures.word_gaps)",
+   "unit": "word",
+   "generators": [],
+   "real": {
+    "q05": 0.0156,
+    "q50": 0.2188,
+    "q95": 0.5028,
+    "q99": 0.6611,
+    "max": 1.2292,
+    "source": "1,154 words of the real photo set, all styles"
+   },
+   "range": [
+    0,
+    1.0
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.08
+    },
+    {
+     "threshold": 0.75,
+     "max_share": 0.015
+    }
+   ],
+   "rationale": "Direct comparison with real photos (same measurement): real q95 0.50, q99 0.66; 0.5 % tolerance for measurement artefacts (cropped letter, faint stroke cut in two; 1.23 occurs once in the real set)."
+  },
+  "altered_gap_h": {
+   "definition": "gap inserted into a word by the \"gap\" alteration of pages.py, in word heights",
+   "unit": "word",
+   "generators": [
+    "pages"
+   ],
+   "real": null,
+   "range": [
+    0,
+    0.5
+   ],
+   "required": false,
+   "rationale": "Separated capitals up to about 0.5 letter height, joined handwriting 0.05-0.15; the gap adds to the natural spacing, whose total is checked by max_letter_gap."
+  },
+  "writing_slant_deg": {
+   "definition": "slant of the handwriting (shear), degrees, absolute value",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "transformation": "abs",
+   "real": null,
+   "range": [
+    0,
+    25
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 15,
+     "max_share": 0.03
+    }
+   ],
+   "rationale": "Slanted handwriting rarely exceeds 15-20 degrees; beyond 25 degrees it is no longer natural."
+  },
+  "letter_spacing_h": {
+   "definition": "mean spacing drawn between EMNIST letters (handwriting.Hand.spacing), letter heights",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": null,
+   "range": [
+    0.05,
+    0.5
+   ],
+   "rationale": "Real median gap 0.22 height; the realised measurement (max_letter_gap) is the reference, this draw only sets it."
+  },
+  "tilt_deg": {
+   "definition": "deviation of the text axis (circular median of the word boxes) from the nearest multiple of 90 degrees, degrees",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q05": 0.0,
+    "q50": 0.84,
+    "q95": 5.86,
+    "q99": 10.9,
+    "max": 10.9,
+    "source": "76 real photos; photos of blank supports: q95 9.2, max 17.2 degrees"
+   },
+   "range": [
+    0,
+    20
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 10,
+     "max_share": 0.08
+    }
+   ],
+   "rationale": "A seed is photographed upright within a few degrees, never at 45 degrees: real median 0.8, q95 5.9, max 10.9 degrees; at most 17 degrees on photos of blank supports. 0.5 % tolerance: measured on the boxes after perspective (20.1 degrees observed for a draw of 18)."
+  },
+  "rotation_deg": {
+   "definition": "rotation drawn by the framing (handwriting.framing), deviation from the nearest multiple of 90 degrees, degrees",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "transformation": "deviation_90",
+   "real": {
+    "q05": 0.0,
+    "q50": 0.84,
+    "q95": 5.86,
+    "q99": 10.9,
+    "max": 10.9,
+    "source": "76 real photos; photos of blank supports: q95 9.2, max 17.2 degrees"
+   },
+   "range": [
+    0,
+    20
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 10,
+     "max_share": 0.08
+    }
+   ],
+   "rationale": "Same rule as tilt_deg, on the drawn value (before perspective)."
+  },
+  "upside_down": {
+   "type": "proportions",
+   "field": "defect",
+   "definition": "drawn framing defect: share of upside-down pages (180 degrees) and of strong rotations",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "values": {
+    "upside_down": [
+     0,
+     0.1
+    ],
+    "rotation": [
+     0,
+     0.08
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "real: 0 % at the engine input; robustness: 5-10 % upside down"
+   },
+   "rationale": "Upside-down pages stay a minority (5-10 %, kept for robustness); strong rotation is a rare case."
+  },
+  "word_height": {
+   "definition": "median word height / short side of the image",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q05": 0.036,
+    "q50": 0.056,
+    "q95": 0.096,
+    "q99": 0.106,
+    "max": 0.116,
+    "source": "76 real photos; min 0.019"
+   },
+   "range": [
+    0.006,
+    0.2
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 0.02,
+     "direction": "<",
+     "max_share": 0.1
+    },
+    {
+     "threshold": 0.13,
+     "max_share": 0.05
+    }
+   ],
+   "rationale": "Real 0.036-0.096 (q05-q95), min 0.019; a photo taken from far away is accepted as a rare case; words smaller than 0.6 % of the short side are illegible even for a person."
+  },
+  "card_share": {
+   "definition": "area of the target card quadrilateral / image area",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "q05": 0.19,
+    "q50": 0.43,
+    "q95": 0.95,
+    "source": "cards of the real photo set; raw card photos 0.13-0.99"
+   },
+   "range": [
+    0.02,
+    3.0
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.1,
+     "direction": "<",
+     "max_share": 0.08
+    },
+    {
+     "threshold": 1.2,
+     "max_share": 0.08
+    }
+   ],
+   "rationale": "Real: card from 13 % to 99 % of the image. Above 1 the card is larger than the frame: close-up (\"close\" defect, cut) or crop of a scene with several documents, plausible as a rare case; a landscape card is not cut on both sides without a defect. Close-up of a landscape card: up to about 2.6 (about 60 % of the card visible), accepted as a rare case."
+  },
+  "perspective": {
+   "definition": "ratio of the opposite sides of the target card quadrilateral, minus 1",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "q05": 0.026,
+    "q50": 0.082,
+    "q95": 0.31,
+    "max": 0.35,
+    "source": "59 photos of printed cards (annotated corners)"
+   },
+   "range": [
+    0,
+    0.6
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.35,
+     "max_share": 0.05
+    }
+   ],
+   "rationale": "Real max 0.35 on cards laid down and photographed by hand; beyond 0.6 the shot is grazing."
+  },
+  "columns": {
+   "definition": "median number of words per text line (measured on the boxes)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "text": "real: 1: 62 %, 2: 28 %, 3: 7 %, 4: 4 % (max 4)"
+   },
+   "range": [
+    1,
+    6
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 4,
+     "max_share": 0.06
+    }
+   ],
+   "rationale": "Real: at most 4 columns; grids of 6 as a rare case (PAGES_MULTI_COLUMNS). 0.5 % tolerance: the grouping of boxes into lines is approximate (turned page or perspective)."
+  },
+  "line_spacing_h": {
+   "definition": "step between written lines / word height",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "real": {
+    "q05": 1.02,
+    "q50": 1.59,
+    "q95": 2.01,
+    "text": "real lists (65): 23 % below 1.3, 12 % below 1.15 (slightly wide boxes: ratio underestimated)",
+    "source": "real photo set (100 photos) and site photos (74)"
+   },
+   "range": [
+    0.95,
+    8.0
+   ],
+   "max_out_of_range_share": 0.01,
+   "rare": [
+    {
+     "threshold": 4.0,
+     "max_share": 0.1
+    }
+   ],
+   "rationale": "A seed is written on consecutive lines or one line out of two; a list stretched over the whole page stays below about 4 heights, more would be an almost empty sheet. Minimum 0.95: the real data reaches 1.02 at the 5th percentile (ascenders and descenders touching)."
+  },
+  "number_word_gap_h": {
+   "definition": "gap drawn between the number and the word, word heights",
+   "unit": "word",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "required": false,
+   "real": null,
+   "range": [
+    -0.1,
+    1.7
+   ],
+   "rationale": "From a number touching its word (-0.08) to a clearly separated number (1.6 in the compositor)."
+  },
+  "crossed_word_gap_h": {
+   "definition": "gap between a crossed-out word and the word rewritten to its right, word heights",
+   "unit": "word",
+   "generators": [
+    "pages"
+   ],
+   "required": false,
+   "real": null,
+   "range": [
+    0.2,
+    1.0
+   ],
+   "rationale": "The rewritten word follows the crossed-out word within about one space."
+  },
+  "blur_sigma_1024": {
+   "definition": "standard deviation of the drawn blur, px at a long side of 1,024",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "real": {
+    "q05": 0.4,
+    "q50": 1.08,
+    "q95": 3.39,
+    "q99": 4.0,
+    "max": 4.0,
+    "source": "76 real photos (photo_blur estimator, capped at 4)"
+   },
+   "range": [
+    0.1,
+    4.5
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 2.5,
+     "max_share": 0.15
+    }
+   ],
+   "rationale": "Real median 1.1, blurred tail up to 4 (device camera photos)."
+  },
+  "noise_sigma": {
+   "definition": "standard deviation of the drawn noise (grey levels, full photo)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "real": {
+    "q50": 0.5,
+    "q95": 1.33,
+    "source": "noise measured at 1,024 px (Immerkaer estimator), different scale"
+   },
+   "range": [
+    0.5,
+    6.0
+   ],
+   "max_out_of_range_share": 0.0,
+   "rationale": "Phone or device camera sensor noise, reduced by the rescaling."
+  },
+  "exposure_gain": {
+   "definition": "global exposure gain",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "real": {
+    "q05": 110,
+    "q50": 152,
+    "q95": 222,
+    "source": "luminance of the real sheet"
+   },
+   "range": [
+    0.5,
+    1.0
+   ],
+   "rationale": "Real sheet luminance from 97 to 240."
+  },
+  "lighting_gradient": {
+   "definition": "slope of the light gradient (max |gx|, |gy|)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting"
+   ],
+   "real": null,
+   "range": [
+    0,
+    1.7
+   ],
+   "rationale": "Strong side lighting is reserved for the \"lighting_defect\" defect."
+  },
+  "jpeg_quality": {
+   "definition": "JPEG quality of the benchmark images",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "required": false,
+   "real": null,
+   "range": [
+    60,
+    100
+   ],
+   "rationale": "Phone photos: 70-95."
+  },
+  "lighting_temperature": {
+   "definition": "applied colour temperature (lighting.augment), K",
+   "unit": "page",
+   "generators": [
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "q05": 4541,
+    "q50": 5541,
+    "q95": 6783,
+    "max": 6949,
+    "source": "76 real photos; supports 2,409-9,075 K"
+   },
+   "range": [
+    2500,
+    9500
+   ],
+   "rare": [
+    {
+     "threshold": 3500,
+     "direction": "<",
+     "max_share": 0.15,
+     "severity": "warning"
+    }
+   ],
+   "rationale": "Daylight and bulbs: real 4,100-7,000 K, raw supports 2,400-9,100 K; 2,700 K gives an orange photo under a bulb, plausible; only the proportion is monitored (warning)."
+  },
+  "style": {
+   "type": "proportions",
+   "definition": "handwriting style of the page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "severity": "warning",
+   "values": {
+    "capitals": [
+     0.4,
+     0.72
+    ],
+    "lowercase": [
+     0.12,
+     0.4
+    ],
+    "cursive": [
+     0.04,
+     0.3
+    ]
+   },
+   "others_max": 0.0,
+   "real": {
+    "text": "capitals 54 %, lowercase 24 %, cursive 9 %, other 13 %"
+   },
+   "rationale": "Real proportions, widened; cursive is over-represented (15 %) for robustness."
+  },
+  "n": {
+   "type": "proportions",
+   "definition": "length of the seed",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "severity": "warning",
+   "values": {
+    "12": [
+     0.5,
+     0.85
+    ],
+    "24": [
+     0.15,
+     0.45
+    ]
+   },
+   "others_max": 0.12,
+   "real": {
+    "text": "12: 74 %, 24: 26 %"
+   },
+   "rationale": "Real: 12 and 24 words only; 15, 18 and 21 as rare cases."
+  },
+  "format": {
+   "type": "proportions",
+   "definition": "format of the document (pages.py)",
+   "generators": [
+    "pages"
+   ],
+   "severity": "warning",
+   "values": {
+    "seedsigner": [
+     0.2,
+     0.45
+    ],
+    "card": [
+     0.08,
+     0.35
+    ],
+    "list": [
+     0.35,
+     0.7
+    ]
+   },
+   "others_max": 0.0,
+   "real": {
+    "text": "SeedSigner cards 32 %, other cards 12 %, lists 57 %"
+   },
+   "rationale": "Real proportions; other cards slightly more frequent to cover the templates."
+  },
+  "written_numbers": {
+   "type": "proportions",
+   "definition": "lists with written numbers",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "selector": {
+    "format": [
+     "list"
+    ]
+   },
+   "severity": "warning",
+   "values": {
+    "True": [
+     0.3,
+     0.7
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "44 % of the real lists"
+   },
+   "rationale": "Real: 44 %."
+  },
+  "ink": {
+   "type": "proportions",
+   "definition": "ink type",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "severity": "warning",
+   "values": {
+    "ballpoint": [
+     0.4,
+     0.8
+    ],
+    "felt_tip": [
+     0.1,
+     0.4
+    ],
+    "pencil": [
+     0.05,
+     0.25
+    ]
+   },
+   "others_max": 0.0,
+   "real": {
+    "text": "ballpoint pen dominant"
+   },
+   "rationale": "Ballpoint pen is the dominant real ink."
+  },
+  "occlusion": {
+   "type": "proportions",
+   "definition": "page with an occluder (finger, pen, glare, hard shadow)",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "severity": "warning",
+   "values": {
+    "True": [
+     0.0,
+     0.5
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "cards: fingers on about 50 % of the photos; lists: 0 %"
+   },
+   "rationale": "Occluders are frequent on cards held in the hand, rare on lists."
+  },
+  "hidden_word_share": {
+   "definition": "share of the words of the page that are hidden (>= 90 %)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": null,
+   "range": [
+    0,
+    1
+   ],
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.05
+    }
+   ],
+   "rationale": "A photo where half of the seed is hidden is a rare case (framing defects)."
+  },
+  "relative_word_size_capitals": {
+   "definition": "height of each word (short side of its box) / median word height of the page",
+   "unit": "word",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q01": 0.66,
+    "q50": 1.0,
+    "q99": 1.77,
+    "min": 0.66,
+    "max": 4.32,
+    "source": "602 real words in capitals: 0.0 % below 0.6, min 0.66"
+   },
+   "range": [
+    0.45,
+    4.5
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 0.6,
+     "direction": "<",
+     "max_share": 0.015
+    }
+   ],
+   "rationale": "A long word is written slightly smaller, never at a third of the size of the others: real min 0.48, 0.7 % below 0.6. Per style: the lowercase words without ascenders of a joined handwriting are naturally smaller than words with ascenders.",
+   "field": "relative_word_size",
+   "selector": {
+    "style": [
+     "capitals"
+    ]
+   }
+  },
+  "relative_word_size_lowercase": {
+   "definition": "height of each word (short side of its box) / median word height of the page",
+   "unit": "word",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q01": 0.66,
+    "q50": 1.0,
+    "q99": 1.77,
+    "min": 0.48,
+    "max": 4.32,
+    "source": "252 real words in lowercase: 1.2 % below 0.6, min 0.48"
+   },
+   "range": [
+    0.45,
+    4.5
+   ],
+   "max_out_of_range_share": 0.005,
+   "rare": [
+    {
+     "threshold": 0.6,
+     "direction": "<",
+     "max_share": 0.03
+    }
+   ],
+   "rationale": "A long word is written slightly smaller, never at a third of the size of the others: real min 0.48, 0.7 % below 0.6. Per style: the lowercase words without ascenders of a joined handwriting are naturally smaller than words with ascenders.",
+   "field": "relative_word_size",
+   "selector": {
+    "style": [
+     "lowercase"
+    ]
+   }
+  },
+  "relative_word_size_cursive": {
+   "definition": "height of each word (short side of its box) / median word height of the page",
+   "unit": "word",
+   "generators": [
+    "pages",
+    "handwriting",
+    "compose"
+   ],
+   "real": {
+    "q01": 0.66,
+    "q50": 1.0,
+    "q99": 1.77,
+    "min": 0.53,
+    "max": 4.32,
+    "source": "120 real words in cursive: 4.2 % below 0.6, min 0.53"
+   },
+   "range": [
+    0.45,
+    4.5
+   ],
+   "max_out_of_range_share": 0.01,
+   "rare": [
+    {
+     "threshold": 0.6,
+     "direction": "<",
+     "max_share": 0.07
+    }
+   ],
+   "rationale": "A long word is written slightly smaller, never at a third of the size of the others: real min 0.48, 0.7 % below 0.6. Per style: the lowercase words without ascenders of a joined handwriting are naturally smaller than words with ascenders. Cursive: out-of-range tolerance raised to 1 %; on a batch of 1,000 pages, 0.8 % of the cursive words fall to 0.32-0.44 of the median (cursive fonts: word without ascender or descender next to words with them); the real cursive set counts only about 85 words.",
+   "field": "relative_word_size",
+   "selector": {
+    "style": [
+     "cursive"
+    ]
+   }
+  },
+  "texts_title": {
+   "definition": "handwritten titles of the page (1 to 4 words, one or two rows, or in the middle of the list)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "text": "site: 2 to 5 pages out of 74; real photo set: 2/100"
+   },
+   "range": [
+    0,
+    3
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.25
+    }
+   ],
+   "rationale": "Real: 3 to 7 % of the pages, widened to 15 % of the lists; at most 25 % of the pages."
+  },
+  "texts_label": {
+   "definition": "handwritten labels alone on their line (\"fingerprint\", \"XFP\"...)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "text": "1/100 real photo set, 1/74 site"
+   },
+   "range": [
+    0,
+    2
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.12
+    }
+   ],
+   "rationale": "Rare in real photos; 20 % of the fingerprints, about 6 % of the pages."
+  },
+  "texts_fingerprint": {
+   "definition": "fingerprint lines (8 hexadecimal characters, prefix included)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "text": "real photo set 25/100 (about 5 sheets), site at least 10/74 (header 4, footer 3, pencil or cursive 2)"
+   },
+   "range": [
+    0,
+    2
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.45
+    }
+   ],
+   "rationale": "Real: 13 to 25 % of the pages, widened to 30 %."
+  },
+  "texts_printed": {
+   "definition": "printed texts (header, card footer, receipt) marked as off-list text",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "required": false,
+   "real": null,
+   "range": [
+    0,
+    12
+   ],
+   "max_out_of_range_share": 0.0,
+   "rationale": "Descriptive: headers and footers of the procedural cards and forms, receipt lines."
+  },
+  "texts_crossed": {
+   "definition": "crossed-out, scribbled or struck words (\"crossed\" target)",
+   "unit": "page",
+   "generators": [
+    "pages",
+    "compose"
+   ],
+   "required": false,
+   "real": {
+    "text": "1/100 crossed out then rewritten, 1 scribble; site: 2/74 crossed out"
+   },
+   "range": [
+    0,
+    3
+   ],
+   "max_out_of_range_share": 0.0,
+   "rare": [
+    {
+     "threshold": 0.5,
+     "max_share": 0.2
+    }
+   ],
+   "rationale": "Real: 2 to 3 % of the pages; altered pages (PAGES_ALTERED_WORDS 0.3, 1 to 3 words) carry about 10 %: rare case over-represented for the new class, capped at 20 %."
+  },
+  "pale_ink": {
+   "type": "proportions",
+   "definition": "page written with a very pale ink (level 130-170 on paper 200-245)",
+   "generators": [
+    "pages"
+   ],
+   "severity": "warning",
+   "values": {
+    "True": [
+     0,
+     0.12
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "pencil declared on 7/44 site photos; real ink ratio not measured"
+   },
+   "rationale": "Pale ink on a numbered form; 6 % of the pages."
+  },
+  "list_tight_line_spacing": {
+   "type": "proportions",
+   "definition": "list with a tight line spacing (1.0 to 1.3 word heights)",
+   "generators": [
+    "pages"
+   ],
+   "severity": "warning",
+   "values": {
+    "True": [
+     0,
+     0.25
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "23 % of the real lists below 1.3"
+   },
+   "rationale": "12 % of the lists forced into 1.0-1.3; the ordinary draw also produces some."
+  },
+  "list_offset": {
+   "type": "proportions",
+   "definition": "columns offset vertically",
+   "generators": [
+    "pages"
+   ],
+   "severity": "warning",
+   "values": {
+    "True": [
+     0,
+     0.1
+    ]
+   },
+   "others_max": 1.0,
+   "real": {
+    "text": "0/100 real photo set, 2/74 site"
+   },
+   "rationale": "Real: about 3 % on the site; 4 % of the multi-column lists."
+  },
+  "list_title": {
+   "type": "proportions",
+   "definition": "position of the title of a list",
+   "generators": [
+    "pages"
+   ],
+   "severity": "info",
+   "values": {},
+   "others_max": 1.0,
+   "real": null,
+   "rationale": "Descriptive (top, two rows, middle)."
+  },
+  "list_fingerprint": {
+   "type": "proportions",
+   "definition": "position of the fingerprint of a list",
+   "generators": [
+    "pages"
+   ],
+   "severity": "info",
+   "values": {},
+   "others_max": 1.0,
+   "real": null,
+   "rationale": "Descriptive (head, foot)."
+  }
+ }
+}

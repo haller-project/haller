@@ -8,9 +8,9 @@ the page generator), and writes the float weights (batch normalization folded).
 Shards are read a few at a time (each holds about 360 MB uncompressed).
 
 --channels reassigned (detector with reassigned channels, haller.detector.REASSIGNED): the shards also hold `yc`
-(the private benches CANAUX_YC: word kernels without the fingerprint pieces, fingerprint line, check code
-line, text outside the list, crossed-out word, height on all text kernels); channels 3-6 learn the fingerprint
-line, the check code, the text outside the list and the crossed-out words instead of the card corners, channel 0
+(pages.reassigned_targets of the page generator of recipes/haller-2-detector: word kernels without the fingerprint
+pieces, fingerprint line, check code line, text outside the list, crossed-out word, height on all text kernels);
+channels 3-6 learn the fingerprint line, the check code, the text outside the list and the crossed-out words instead of the card corners, channel 0
 the words of the seed only, channel 7 the height of every text kernel. Shards without `yc` (GNHK windows) keep
 their word and height targets and leave channels 3-6 out of the loss.
 
@@ -88,30 +88,63 @@ def cross_masks(y, keep):
     return out
 
 
+def _blocks(z, name, rows=64):
+    """Blocks of `rows` pages of the array `name` of an open .npz (zipfile.ZipFile), read one after the other:
+    a large array is never held whole in memory."""
+    with z.open(name + ".npy") as f:
+        version = np.lib.format.read_magic(f)
+        read = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+        shape, fortran, dtype = read(f)
+        if fortran or dtype.hasobject:
+            raise ValueError(f"{name}: unsupported array layout")
+        page = int(np.prod(shape[1:], dtype=np.int64)) * dtype.itemsize
+        for i in range(0, shape[0], rows):
+            n = min(rows, shape[0] - i)
+            yield i, np.frombuffer(f.read(n * page), dtype).reshape((n,) + tuple(shape[1:]))
+
+
 def load(path, teach=False):
     """x, y of a shard; y always has 12 channels, those of a 9-channel shard being filled with UNKNOWN in 8-10.
     Reassigned channels: y rebuilt from y and yc (module docstring). With teach and --teacher-maps, the 11 channels
-    of the ensemble maps of the shard (haller.ensemble_targets) are appended to y (channels 12-22)."""
-    d = np.load(path)
-    x, y = d["x"], d["y"]
-    if y.shape[-1] == 9:
-        pad = np.full(y.shape[:-1] + (3,), UNKNOWN, np.uint8)
-        y = np.concatenate([y[..., :8], pad, y[..., 8:9]], -1)
-    if CHANNELS_MODE == "reassigned":
-        y = y.copy()
-        if "yc" in d.files:
-            yc = d["yc"]
-            y[..., WORD] = yc[..., 0]
-            y[..., list(REASSIGNED)] = yc[..., 1:5]
-            y[..., HEIGHT] = yc[..., 5]
-        else:
-            y[..., list(REASSIGNED)] = UNKNOWN
-    if teach and TEACH_DIR:
-        import os
-        t = np.load(os.path.join(TEACH_DIR, os.path.basename(path).replace(".npz", ".teach.npz")))["t"]
-        if t.shape[:3] != y.shape[:3]:
-            raise ValueError(f"ensemble maps of {path}: shape {t.shape} for targets {y.shape}")
-        y = np.concatenate([y, t], -1)
+    of the ensemble maps of the shard (haller.ensemble_targets) are appended to y (channels 12-22).
+    y, yc and the maps are read by blocks of pages straight into the final array: the host memory needed is about
+    the size of the returned arrays."""
+    import os
+    import zipfile
+    tpath = os.path.join(TEACH_DIR, os.path.basename(path).replace(".npz", ".teach.npz")) if teach and TEACH_DIR else None
+    with zipfile.ZipFile(path) as z:
+        names = [n[:-4] for n in z.namelist()]
+        x = np.load(path)["x"]
+        y = None
+        for i, b in _blocks(z, "y"):
+            if y is None:
+                y = np.empty((len(x),) + b.shape[1:-1] + (12 + (11 if tpath else 0),), np.uint8)
+            s = y[i:i + len(b)]
+            if b.shape[-1] == 9:
+                s[..., :8] = b[..., :8]
+                s[..., 8:11] = UNKNOWN
+                s[..., 11] = b[..., 8]
+            else:
+                s[..., :12] = b
+        if CHANNELS_MODE == "reassigned":
+            if "yc" in names:
+                for i, b in _blocks(z, "yc"):
+                    s = y[i:i + len(b)]
+                    s[..., WORD] = b[..., 0]
+                    s[..., list(REASSIGNED)] = b[..., 1:5]
+                    s[..., HEIGHT] = b[..., 5]
+            else:
+                y[..., list(REASSIGNED)] = UNKNOWN
+    if tpath:
+        with zipfile.ZipFile(tpath) as z:
+            n = 0
+            for i, b in _blocks(z, "t"):
+                if b.shape[1:3] != y.shape[1:3] or i + len(b) > len(y):
+                    raise ValueError(f"ensemble maps of {path}: pages of shape {b.shape[1:]} for targets {y.shape}")
+                y[i:i + len(b), ..., 12:] = b
+                n = i + len(b)
+            if n != len(y):
+                raise ValueError(f"ensemble maps of {path}: {n} pages for {len(y)}")
     return x, y
 
 
@@ -552,8 +585,12 @@ def main():
                    help="batch normalization kept in evaluation mode during training (running statistics, those set by "
                         "--init): the network started from folded weights computes exactly the function of those "
                         "weights from the first step (fine-tuning)")
+    a.add_argument("--prefetch", type=int, default=2,
+                   help="--fast: shards decompressed ahead of the one being trained on (host memory: about one shard "
+                        "each, its maps included; 1 fits a training with --teacher-maps in 6 GB). The order of the "
+                        "shards and the result do not depend on it")
     a.add_argument("--fast", action="store_true",
-                   help="GPU-fed loop: shards decompressed ahead by 2 threads, each shard moved once to the device, "
+                   help="GPU-fed loop: shards decompressed ahead by --prefetch threads, each shard moved once to the device, "
                         "batches and augmentation drawn on the device, losses summed on the device")
     a = a.parse_args()
     global CHANNELS_MODE, LOSS_PACK, HEIGHT_LOG, CROSS, UNCERTAINTY, KERNEL_NEG
@@ -678,19 +715,21 @@ def main_fast(a):
     opt = torch.optim.AdamW(groups, lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps + 10, pct_start=0.05)
     t0 = time.time()
-    pool = ThreadPoolExecutor(2)
+    if a.prefetch < 1:
+        raise SystemExit("--prefetch must be at least 1")
+    pool = ThreadPoolExecutor(a.prefetch)
     for epoch in range(1, a.epochs + 1):
         order = rng.permutation(len(a.shards))
-        futs = [pool.submit(load, a.shards[k], True) for k in order[:2]]
+        futs = [pool.submit(load, a.shards[k], True) for k in order[:a.prefetch]]
         sums, n = {}, 0
         for j in range(len(order)):
             x, y = futs[j].result()
-            if j + 2 < len(order):
-                futs.append(pool.submit(load, a.shards[order[j + 2]], True))
             futs[j] = None
             xg = torch.from_numpy(x).to(device, non_blocking=True)
             yg = torch.from_numpy(y).to(device, non_blocking=True)
             del x, y
+            if j + a.prefetch < len(order):
+                futs.append(pool.submit(load, a.shards[order[j + a.prefetch]], True))
             perm = torch.randperm(len(xg), device=device, generator=gen)
             gt_words = any(g in a.shards[order[j]].split("/")[-1] for g in GT_SHARDS)
             for i in range(0, len(perm) - a.batch + 1, a.batch):

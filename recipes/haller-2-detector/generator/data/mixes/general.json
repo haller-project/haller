@@ -1,0 +1,78 @@
+{
+ "description": "Page mix of the shards with lists, cards and templates (percentages; each group is normalised).",
+ "layouts": {
+  "col1": 38.0,
+  "col2c": 33.0,
+  "col2r": 5.0,
+  "col3": 6.0,
+  "col4": 8.0,
+  "unequal": 6.0,
+  "running": 6.0,
+  "cards": 8.0
+ },
+ "offset_columns": 40.0,
+ "numbers": {
+  "none": 25.0,
+  "punctuated": 58.0,
+  "bare": 15.0,
+  "elsewhere": 2.0
+ },
+ "length": {
+  "m12": 65.0,
+  "m24": 48.0,
+  "others": 5.0
+ },
+ "stray_texts": {
+  "title": 8.0,
+  "text": 5.0,
+  "crossed_words": 3.0,
+  "security_words": 2.0,
+  "hint": 2.0
+ },
+ "fingerprint": 50.0,
+ "fingerprint_position": {
+  "below": 45.0,
+  "title": 35.0,
+  "end": 16.0,
+  "margin": 14.0,
+  "header": 10.0
+ },
+ "prefix": {
+  "none": 45.0,
+  "fingerprint": 25.0,
+  "xfp": 15.0,
+  "fp": 10.0,
+  "mfp": 5.0
+ },
+ "supports": {
+  "plain": 43.0,
+  "ruled": 25.0,
+  "notebook": 10.0,
+  "cards": 8.0,
+  "grid": 5.0,
+  "colour": 4.0,
+  "metal": 3.0,
+  "kraft": 2.0
+ },
+ "alterations": {
+  "shadow": 15.0,
+  "blur": 15.0,
+  "show_through": 10.0,
+  "perspective": 10.0,
+  "lighting": 10.0,
+  "fold": 8.0,
+  "hand": 5.0,
+  "out_of_frame": 2.0
+ },
+ "instrument": {
+  "pen": 77.0,
+  "pencil": 17.0,
+  "felt_tip": 6.0
+ },
+ "styles": {
+  "capitals": 62.0,
+  "lowercase": 27.0,
+  "cursive": 10.0
+ },
+ "real_handwriting": 25.0
+}

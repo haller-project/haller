@@ -1,0 +1,13 @@
+{
+ "description": "Aggregate statistics of real photos of handwritten seeds (no image): median word height divided by the short side of the image, quantiles over 76 photos. The photo compositor draws the crop around the text from this distribution, widened by a factor of 1.5.",
+ "date": "2026-11-20",
+ "word_height": {
+  "n": 76,
+  "q05": 0.0356,
+  "q25": 0.0452,
+  "q50": 0.0558,
+  "q75": 0.0734,
+  "q95": 0.0962,
+  "mean": 0.0598
+ }
+}
