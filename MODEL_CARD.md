@@ -1,236 +1,305 @@
-# Model card: Haller-1
+# Model card: Haller-2
 
-Haller-1 is the first release of Haller, the handwritten BIP39 word reader of
-the handwritten seed reader of a SeedSigner fork. It is made of four small
-networks, run offline on the device in 16-bit integer arithmetic by
-SeedSigner's C library.
+Haller reads BIP39 seed words written by hand, from a still taken by the
+camera of a signing device. Haller-2 is its second version. It has two small
+networks, a word detector and a multitask reader. A C engine in the
+SeedSigner fork [`seedsigner-haller`](https://github.com/haller-project/seedsigner-haller/tree/handwritten-seed)
+runs them offline, in 16-bit integers, then checks the result with the BIP39
+checksum, the master key fingerprint and the Word Check Code. The same C
+engine also runs on an ESP32-P4 board.
+
+Two optional lines can be written next to the words; both are recommended,
+neither is required:
+
+- the **master key fingerprint** (BIP32, 8 hexadecimal digits) of the words
+  alone, as SeedSigner shows it;
+- the **Word Check Code (WCC)**: 6 capital letters that the fork computes
+  from the words (two Reed-Solomon parity symbols of the word indices,
+  [specification](https://hallerseed.org/spec.html)).
 
 | | |
 |---|---|
-| Version | `haller-1` (git tag of this repository) |
-| Release date | weights frozen on 2026-11-21, engine measured on 2026-11-22; published with the tag |
+| Version | `haller-2` (git tag of this repository) |
+| Weights | frozen on 2026-12-03; engine of the release measured from 2026-12-03 to 2026-12-12 |
 | Status | proof of concept; not proposed upstream to SeedSigner |
 | License of the weights | MIT, with the notices of [`NOTICE.md`](NOTICE.md) |
-| Recipe | [`recipes/haller-1`](recipes/haller-1/README.md) (word experts), [`recipes/haller-1-detector`](recipes/haller-1-detector/README.md), [`recipes/haller-1-fingerprint`](recipes/haller-1-fingerprint/README.md) |
+| Recipes | [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md), [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md) |
+| Evaluation report | [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md) |
+| Previous version | Haller-1, [`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md) |
 | Contact | issues of this repository |
 
 ## Components
 
-| File | Role | Architecture | Parameters | Input | SHA-256 |
-|---|---|---|---|---|---|
-| `haller-1-capitals.npz` | word reader, capitals expert: reads every photo | 4 convolutional blocks (16/32/64/64 channels) and 2 dilated 1-D convolutions (128), CTC over 37 classes (blank, a-z case-insensitive, 0-9) | 163,557 | word strip, 32 px high, at most 256 px wide | `2e9275f1acd0d347437e856160430e96a283ec484a48ab96a2ea1ca91531fe14` |
-| `haller-1-lowercase.npz` | word reader, lowercase and cursive expert: second reading of the photos whose seed is not valid, alone and blended with the capitals expert | same as above | 163,557 | same | `5d340b354ced032992cb474f03bcc0b063f24ee8e1446d2953203b778652e509` |
-| `haller-1-detector.npz` | word detector: words, line numbers, card area, card corners and kernels, number-word links and partial words, on every photo | U-Net of 3x3 convolutions (8-16-32-48-64-64-64-64, decoder 32-32-16-8), 11 output maps at half resolution | 223,531 | photo reduced to 288 x 384, grayscale | `b33f6d02f1af87a4aff1cecc73368cc2230c2fa68d0eda977a112df437d501cc` |
-| `haller-1-fingerprint.npz` | fingerprint reader: reads the line holding the master key fingerprint (8 hexadecimal digits) written under the words; a seed is verified only when this fingerprint matches the one of the words | same as the word readers, fine-tuned from the capitals expert | 163,557 | line strip, as the word readers | `b92cca552dc0a718d309a98b3e5f7ed6f20ee0be32f92aec8df1804d809de454` |
+| File | Role | SHA-256 |
+|---|---|---|
+| `haller-2-detector.npz` | word detector | `327a33b8a1323bc70648c75752c55de6ef664c163f90188332b25a37e868f01e` |
+| `haller-2-reader.npz` | multitask reader | `aed55c75c37505c8dcdcccc0d8d71b7b9ecf362cbed9c89e98b3e7a3a150eeee` |
+| `haller-2.bin` | both networks packed into the one file read by the engine | `a073ef30ea0abab6ac7ddbe33631238f409d203fbd1790a809cd2fb6a9d08b17` |
 
-Parameters are the integer weights and biases of the files (batch
-normalization folded). All four use 16-bit weights and 12-bit activations;
-the word readers output log-probabilities every 4 input columns, scored
-against the 2,048 English BIP39 words by a dictionary decoder; the detector
-costs about 300 million multiply-accumulates per photo.
+**Word detector** (`haller-2-detector.npz`, 917,746 bytes).
+
+- Input: the still reduced to 288 × 384 pixels, grayscale.
+- Network: a U-Net of 3 × 3 convolutions, 452,731 parameters. It has the
+  layout of the Haller-1 detector, with every width multiplied by about √2.
+- Output: 11 maps at 144 × 192: seed words, line numbers, card area,
+  fingerprint line, Word Check Code line, text that is not part of the seed,
+  crossed-out words, word height, card kernel, links between a number and
+  its word, words cut by the frame.
+- The engine scales the height map by a calibration factor of 0.957, given
+  in the weights manifest of the fork.
+
+**Multitask reader** (`haller-2-reader.npz`, 737,924 bytes).
+
+- Input: one line of the page, normalized to an ink map 32 pixels high.
+- Network: four convolutional blocks (24, 48, 96 and again 96 channels) and two 1-D
+  convolutions of 192 channels, the second one dilated; 364,814 parameters.
+- Output: CTC over 38 classes (blank, `a-z`, `0-9`, space).
+- One network reads the BIP39 words (alone or after their line number), the
+  fingerprint and the WCC. It replaces the three readers of Haller-1.
+
+Parameters count the integer weights and biases of the files (batch
+normalization folded). Weights are int16; the engine computes in integers
+and gives the same bits on x86, ARMv6 (Raspberry Pi Zero) and the RISC-V
+cores of the ESP32-P4.
 
 **Engine around the networks** (SeedSigner fork, not part of this release):
-words, line numbers and cards found by the detector, lines, columns and order
-(`detector.py`), normalization of the ink (`preprocess.py`), decoding against
-the BIP39 list, temperature 2.2 on the word scores, BIP39 checksum analysis
-over the 512 most likely combinations, fingerprint check, and the trust gauge
-that decides which words are marked uncertain. The numbers below measure the engine with
-these weights; a change in the engine changes them.
+it orders the words found by the detector into lines and columns, decodes
+each word against the 2,048 English BIP39 words, searches the seed with the
+BIP39 checksum, reads the fingerprint and WCC lines, and grades the trust of
+the reading, which the fork shows to the user. The numbers below measure the engine with
+these weights. A change in the engine changes them.
 
 ## Intended use
 
-- Reading a BIP39 seed of 12 to 24 English words written by hand, on an
-  official SeedSigner seed card or on a free list (blank or ruled paper, one
-  or two columns, numbered or not), from a photo taken by the device camera.
-- On an offline signing device: photos stay in memory, nothing is sent.
-- **The user reviews every word against the paper** unless the seed is
-  verified: the fingerprint written with the words is read and matches them.
-  Without it, a seed can be wrong while the checksum passes; the reader is
-  an input aid.
+- Reading a BIP39 seed of 12 to 24 English words written by hand: on an
+  official SeedSigner seed card, on another maker's card, or on a list you
+  wrote yourself (blank or ruled paper, one or two columns, with or without
+  numbers).
+- On an offline signing device: the still stays in memory, nothing is sent.
+- **Haller saves typing; it never replaces reading your words.** If you wrote
+  the fingerprint and it matches, the seed is announced as **verified**; it is
+  the only state announced as right. If you also wrote the WCC and it
+  matches, the fork lets you skip the word-by-word comparison, which stays
+  recommended. In every other case, you compare each word with your paper.
 
-Out of scope: languages other than English BIP39; non-BIP39 secrets;
-screenshots or printed text; reading without the review step; any use where a
-wrong word could move funds without a human check.
+Out of scope: languages other than English BIP39; secrets other than BIP39
+seeds; printed text and screenshots; any use where a wrong word could move
+funds without a human check.
 
 ## Training data
 
-All training data of Haller-1 are public or synthetic: no photo taken by a
-user of the reader and no photo of a participant is used. Details and licenses: [`NOTICE.md`](NOTICE.md),
-[`README.md`](README.md#data).
+All training data are public or synthetic. No photo taken by a user of the
+reader, no photo of a participant and no photo of a test set is used. Sources
+and licenses: [`NOTICE.md`](NOTICE.md).
 
-| Data | Capitals expert | Lowercase expert | Detector |
-|---|---|---|---|
-| Synthetic words: 287 handwriting fonts (Google Fonts) and EMNIST letters, written on paper and "photographed" (lighting, blur, noise, JPEG); 60 % BIP39 words, 40 % other words | 24 shards of 50,000 | the same 24 shards | — |
-| Cursive words: 115 joined-script fonts, 85 % lowercase | — | 8 shards of 50,000 | — |
-| GNHK train split (real handwriting, CC BY 4.0), word crops | yes | yes, after an error filter | — |
-| BIP39 words in the hands of GNHK writers, generated by Emuru and checked by a vision model | — | 12,744 words and 3 compositions | — |
-| Simulated photos of seed cards and lists (same fonts and EMNIST letters; framing defects: cut, close, far, turned, in perspective, among other cards, under shadows and uneven light) | — | — | 122 shards of 1,000 pages (121 for training, 1 for validation), audited for variety; 191 pages out of the plausible ranges removed |
-| GNHK train pages, with their word boxes | — | — | yes |
-| Simulated handwriting composed on photos of blank supports (162) and of official SeedSigner cards (52 photos, 258 variants) | — | — | 16 shards of 1,000 pages, audited for variety |
+**Reader.** A base reader is trained from scratch on 2.4 million line strips,
+then fine-tuned on 1.2 million strips, 12 % of which are Word Check Code
+lines (shares in [`recipes/haller-2-reader/mixtures.txt`](recipes/haller-2-reader/mixtures.txt)):
 
-Evaluation fonts and the EMNIST test split are excluded from
-training. No real photo of a seed is used in training or in the choice of a
-training epoch.
+| Data | Share of the base mixture |
+|---|---:|
+| Synthetic lines and words: handwriting fonts and EMNIST letters, NIST SD19 letters of one writer per word, fonts composed letter by letter; numbered lines, single words, fingerprints | 56.5 % |
+| Real handwritten words cut from public photos (Flickr, Wikimedia Commons, EWCCE-DATA), plus a second draw of those written in capitals | 14.8 % |
+| GNHK words | 9.1 % |
+| Real handwriting datasets: CSAFE, ScaDS.AI German, BAnQ "Copiste d'un jour", Wielkopolska, CREMMA-Wikipedia | 6.8 % |
+| Cursive-font words and BIP39 words generated by the Emuru model in the hands of GNHK writers (data of the Haller-1 recipe) | 7.0 % |
+| Kaggle "Handwriting Recognition" names | 5.8 % |
 
-### Data publication
+The Word Check Code lines of the fine-tuning are written with fonts and
+EMNIST letters, NIST SD19 letters, and capital letters isolated from public
+photos of real handwriting.
 
-The training data are published in full, with their generators: simulated
-data in the recipes, and the photos of blank supports and blank printed cards
-as datasets of the release (MIT); from later versions, photos of
-participants whose consent explicitly covers publication. Validation data
-are published. The test set is not (see [Test set](#test-set)). Policy:
-[`RELEASING.md`](RELEASING.md#data-publication-policy).
+**Detector.** 276,387 pages per epoch. Each shard of 1,000 pages was checked
+automatically against expected ranges (word height, share of cards, number of
+columns) before training (details in the [detector recipe](recipes/haller-2-detector/README.md#step-2-training-pages)):
+
+| Pages | Share |
+|---|---:|
+| Simulated lists and cards of every kind (printed card templates, SeedSigner cards, papers, inks, synthetic hands and real words, fingerprint and WCC lines, titles, crossed-out words) | 50.8 % |
+| The same with hard layouts (no numbers, tight columns, tight line spacing, close-ups) | 24.5 % |
+| The same with a card on almost every page | 10.8 % |
+| Simulated handwriting composed on photos of blank paper and notebooks | 4.3 % |
+| Simulated handwriting composed on photos of blank printed cards | 3.3 % |
+| Capitals written one per box or widely spaced | 1.8 % |
+| GNHK pages | 4.5 % |
+
+**Data publication.** The training code, the generators of the training
+data, manifests and checksums are published; datasets are not redistributed.
+The generators of the evaluation pages are not published (see
+[Test set](#test-set)). Each recipe downloads every
+source from its official location (pinned version, SHA-256 checked) and
+regenerates every synthetic image from seeds. The photos of blank supports
+and blank cards taken for Haller are published as a dataset of the release
+(`haller-2-detector-inputs`). The published weights also depend on data that
+are not published:
+
+- the detector saw 15 photos of blank paper and 16 card variants that show
+  third-party printed matter (an advertisement, a book cover, a product
+  label); the recipe trains without them;
+- a few training choices were made on private photos: the step where the
+  learning rate of the base reader starts to decay, the detector chosen as the
+  starting point of the student, and the seed of the student. The recipes fix
+  these values.
 
 ## Evaluation
 
-Full report, with the protocol and every bench:
-[`releases/haller-1/EVALUATION.md`](releases/haller-1/EVALUATION.md).
-Engine: `handwritten-seed` branch of the SeedSigner fork as published with
-this release (measured on 2026-11-22).
+Full report and every test set: [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md).
+Comparison: Haller-1 as published (tag `haller-1`, with the engine of the
+fork published with it) against Haller-2, on the same pages.
 
-Definitions (per page): **verified**, the fingerprint written with the words
-is read and matches the seed, the only state announced as right; **wrong
-verified**, verified but not the written seed (the dangerous case);
-**exact**, every word displayed is the written one, whatever the trust
-level; **words**, words displayed correctly. *Test* benches never served to
-choose a threshold, a rule or an epoch.
+Definitions (per page):
+
+- **verified**: the fingerprint written with the words is read and matches
+  the seed. It is the only state announced as right.
+- **wrong verified**: verified, but not the written seed. This is the
+  dangerous case.
+- **exact**: every word displayed is the written one, whatever the trust
+  level.
+- **words**: words displayed correctly.
+
+Three kinds of pages:
+
+- **fresh simulated pages**: generated after the weights were frozen, with
+  seeds used nowhere else, read once per engine. Their generators are not
+  published, so that nobody trains on them. One set composes the pages from
+  real handwritten words of 53 writers kept out of training.
+- **test-set photos** (90, private): 70 photos of blank cards of other makers
+  with simulated writing composited on them, and 20 photos of handwritten
+  seeds (18 taken by SeedSigner devices, 2 by phones). Section
+  [Test set](#test-set) gives their manifest.
+- **tuning photos** (147, private): photos used to choose settings of the
+  engine; they are reported apart and never count as a test.
 
 ### Results
 
-Verified (wrong) / exact / words / pages not found:
+| Test set | Pages | Haller-1 | Haller-2 |
+|---|---:|---:|---:|
+| Wrong verified, fresh simulated pages | 13,895 | 0 | **0** |
+| Verified, fresh simulated pages | 13,895 | 3,419 | **4,799** |
+| Fresh simulated pages, exact, weighted by writing | 9,707 | 65.2 % | **72.8 %** |
+| Fresh hard layouts, exact, weighted by writing | 1,926 | 52.1 % | **72.3 %** |
+| Fresh pages written with real words of 53 held-out writers, exact | 152 | 129 | **147** |
+| 24 words without line numbers, exact | 150 | 11 | **119** |
+| Cards with a fingerprint and a WCC, verified | 1,710 | 682 | **1,091** |
+| Test-set photos, exact / words | 90 | 52 / 939 | **56 / 1,076** |
+| Wrong seeds shown at the high trust level, fresh pages | 11,785 | 17 | **16** |
 
-| Bench | Pages | Result |
-|---|---:|---|
-| Real photos, test half | 35 | 0 (0) / 30 / 485 / 1 |
-| Blank cards of other makers photographed, writing simulated | 70 | 0 (0) / 34 / 716 / 11 |
-| Hard real photos taken by the device | 10 | 4 (0) / 7 / 99 / 1 |
-| Usual simulated photos | 1,560 | 0 (0) / 1,403 / 21,065 / 44 |
-| Badly framed | 1,167 | 0 (0) / 641 / 11,699 / 172 |
-| Red team | 845 | 0 (0) / 556 / 8,680 / 47 |
-| Lists with a fingerprint line | 1,200 | 397 (0) / 970 / 16,417 / 57 |
-| Red team with a fingerprint line | 838 | 478 (0) / 593 / 8,894 / 39 |
-| Numbered lists with a fingerprint line | 800 | 564 (0) / 654 / 10,824 / 31 |
-| Traps around the fingerprint line | 800 | 541 (0) / 586 / 8,419 / 100 |
-| Abbreviated words (first 4 letters) | 400 | 0 (0) / 109 / 2,422 / 116 |
+"Weighted by writing" averages the share of exact seeds over capitals (0.6),
+lowercase (0.3) and cursive (0.1), the writing styles in the order Haller
+recommends them. On the paired pages, Haller-2 gains 7.7 points on the
+simulated pages (95 % interval 7.0 to 8.4) and 20.1 points on the hard layouts
+(18.0 to 22.3). On the 90 test-set photos it reads 137 more words (62 to
+220); the gain in exact seeds (+4, from −1 to +10) is not significant.
 
-Upside-down simulated pages count as read wrong (the engine no longer turns
-a page; 106 of the badly framed photos).
+**Wrong verified.** 0 among 4,799 verified fresh pages (95 % upper bound
+0.063 %). The engine accepts a fingerprint reading only when its probability,
+among all strings of 8 hexadecimal digits, is at least 7e-4; at most 1,428
+strings can reach it. The fingerprint of a wrong seed is uniform over 2^32
+values, so it matches by chance with a probability of at most
+1 / (7e-4 × 2^32) = 3.3e-7, whatever the calibration of the networks. The
+engine compares at most 3 seeds with the fingerprint per scan: at most 1e-6
+per scan.
 
-**0 wrong seeds among 2,449 verified** (2,081 on the test benches, 95 %
-upper bound 0.14 %; 368 on the tuning benches). A seed matches the
-fingerprint line by chance with a probability of at most
-1 / (7e-4 x 2^32) = 3.33e-7, whatever the calibration of the networks, and
-at most 3 seeds are compared with the fingerprint per photo, both searches
-included: at most 9.98e-7 per photo.
+**Skipping the comparison.** The fork offers it only on a verified seed
+whose WCC also matches. On fresh pages built for it, it was offered on 114 of
+400 pages with words, fingerprint and WCC, and on 693 of 1,710 cards. It was
+never offered on a wrong seed, nor on a page whose WCC was wrong by one letter
+or belonged to another seed. On tuning pages, the WCC of 298,500 wrong seeds
+(one or two words changed, valid checksum) never passed on any of the lines
+compared (at most 12): 95 % upper bound 1.0e-5. If this is independent of the
+fingerprint check, a wrong seed is offered the skip with a probability of the
+order of 1e-11 per scan.
 
 ### Results by writing
 
-115 test photos with real backgrounds (real test half, cards with simulated
-writing, hard device photos), exact seeds: capitals 41 of 54, lowercase 21 of
-37, neat cursive 6 of 20, fast cursive 1 of 2.
+Exact seeds on fresh simulated pages: capitals 74.7 → **78.9 %**, lowercase
+53.6 → **68.0 %**, neat cursive 42.4 → **50.8 %** (Haller-1 → Haller-2). On the
+90 test-set photos (simulated writing on 70 of them): capitals 30 → 32 of 42,
+lowercase 18 → 19 of 33, cursive 4 → 5 of 15.
 
 ### Test set
 
-The real photos of the test benches are kept private while they are in use,
-so that they do not reach the training data of later models, ours or
-others', and keep measuring reading on unseen handwriting; the web images
-are not ours to redistribute.
+The test-set photos stay private while the set is in use, so that they do not
+reach the training data of later models and keep measuring reading on unseen
+pages.
 
 | | |
 |---|---|
-| Manifest | [`releases/haller-1/test-manifest.json`](releases/haller-1/test-manifest.json): SHA-256 of each of the 115 files, composition by world, source, writing, support and number of words; no image, no seed |
-| SHA-256 of the manifest | `8091a21f79b37b3160c8ca9d8681a9def4a5ddbecc0705573319785feb91c0a9` |
-| Evaluation code | the reading engine of the SeedSigner fork, `read_seed` |
+| Manifest | [`releases/haller-2/test-manifest.json`](releases/haller-2/test-manifest.json): SHA-256 of each of the 90 files and the composition of the set by capture (SeedSigner camera, phone, composited), source, writing, support and number of words; no image, no seed |
+| SHA-256 of the manifest | `9bf0535f62fe7d0c47f6ed7f39ebb390073ed43016e9a50030f4ee987fd70cd0` |
+| Relation to Haller-1 | 76 files are files of the Haller-1 test set; 13 replace cards of that set, turned upright; 1 is a photo sent by a volunteer of the project's handwriting collection after 2026-11-23 |
+| Evaluation code | the reading engine of the SeedSigner fork |
 | Other models | evaluated on the same set on request (issue of this repository) |
-| Publication | when a later version replaces the set, except photos without a consent to publication and web images (listed by source) |
 
-### Word strips
-
-Most probable BIP39 word, quantized networks run by the C library, on the
-9,156 simulated evaluation strips regenerated by the recipe: 96.32 %
-(capitals expert), 96.13 % (lowercase expert).
-
-### Trust gauge
-
-Announced share of fully right seeds: level 3 at least 90 %, level 2 at least
-40 %, chosen on simulated tuning pages; the measured share is at or above it
-on every bench but two, neither difference significant (red team with a
-fingerprint line, level 2: 19 of 62; traps around the fingerprint line,
-level 3: 3 of 4). A reading whose order stays ambiguous gets level 1.
+The manifest lists 2 photos of unknown writing; the results by writing count
+them with the capitals.
 
 ### Speed
 
-Raspberry Pi Zero (ARMv6, single core), SeedSigner's C library, reading alone
-(the running application adds about 5 %), 17 real photos (13 taken by the
-device): 5.9 to 54.2 s, median 13.6 s; 12-word cards 5.9 to 8.6 s; 12-word
-lists verified by their fingerprint 13.6 to 25.2 s.
+| Device | Measure | Haller-1 | Haller-2 |
+|---|---|---:|---:|
+| Raspberry Pi Zero (ARMv6, one core at 1 GHz) | 17 photos of handwritten seeds, reading alone, total | 251.9 s | **123.1 s** |
+| Raspberry Pi Zero | same 17 photos, median per photo | – | **6.1 s** |
+| ESP32-P4 (two RISC-V cores at 400 MHz) | 16 demonstration pages, reading in the application, mean per page | – | **5.2 s** |
+
+On the Pi Zero, "reading alone" means the C library without the running
+application, which adds about 5 %. Haller-1 was not measured on the ESP32-P4.
+Dates and protocol: [evaluation report](releases/haller-2/EVALUATION.md#8-speed).
 
 ## Known limitations
 
 - **A valid checksum does not prove a correct reading.** One random wrong
   combination of words in 16 passes the checksum of a 12-word seed (1 in 256
-  for 24 words). Only a matching fingerprint makes a seed verified; without
-  it, adversarial or unlucky pages can still produce a wrong seed at a high
-  trust level. The review against the paper is required.
-- **Fake cards.** Part of a plain sheet can be taken for a seed card; its
-  words are then read as another document and every word is uncertain.
-- **Orientation.** The page must be upright in the photo: slants and
-  perspective are followed, a page upside down or turned a quarter turn is
-  not read.
-- **Abbreviated words.** Words written with their first 4 letters are read,
-  less well than full words (109 of 400 abbreviated test pages exact); short
-  words in spaced capitals are often not found.
-- **Faint letters.** The normalization keeps ink above a share of the darkest
-  stroke; letters written with a skipping pen or very light pressure at the
-  start or end of a word can vanish, and the rest of the word can be read with
-  confidence as another BIP39 word (for example ADDRESS read as DRESS). Write
-  with dark, even ink.
-- **Truncated words.** A word cut by the frame of the photo, by a large gap
-  inside the word, or by a crop that misses its ends is the main source of
-  confident wrong readings.
-- **Fast cursive** is read worst; lowercase and cursive less well than
-  capitals; uncertain words are marked.
-- **Two-column lists.** The order (column by column or row by row) is decided
-  by the line numbers when they are written; two bands of words without
-  numbers are also read band by band; when two orders give a plausible seed
-  and neither the numbers nor the fingerprint choose, the trust is low and
-  every word is to be compared. Columns written very close
-  together can be read as one.
-- **Layouts with three columns or more and several documents in the photo**
-  often fail; **seed cards of other makers** are read less well than
-  SeedSigner's (34 of 70 exact on the bench of photographed blank cards with
-  simulated writing).
-- **Look-alike words** (shop and ship, review and renew, item and ten): a
-  confident wrong reading is possible when the writing is ambiguous.
-- **Crossed-out words and corrections** can be read instead of the
-  correction.
-- **Blurry photos, very small writing**: the page is not found or the words
-  are not read; the user is asked to take the photo again.
-- **Evaluation coverage.** Real photos are few compared with simulated ones,
-  and come from a small number of writers; see the counts above.
+  for 24 words). Only a matching fingerprint makes a seed verified.
+- **Confident wrong readings exist.** 16 wrong seeds were shown at the high
+  trust level on 11,785 fresh pages. 11 of them are on adversarial pages
+  (crossed-out words, look-alike words such as shop and ship); none was
+  verified. Compare your words when the seed is not verified.
+- **Abbreviated words** (first 4 letters) are read no better than by
+  Haller-1: 148 of 400 exact on both.
+- **Orientation.** The page must be upright: slants and perspective are
+  followed, a page upside down or turned a quarter turn is not read.
+- **False card detection.** The detector can take part of a plain sheet for a
+  seed card; its words are then read as another document and every word is
+  uncertain.
+- **Cursive** is read worst, lowercase less well than capitals.
+- **Several documents in the camera view**, three columns or more, blurry
+  stills and very small writing often fail.
+- **Evaluation coverage.** Only 20 of the 90 test-set photos carry real
+  handwriting, from few writers; most measurements use simulated pages.
 
 ## Ethical and security considerations
 
 A seed phrase gives full control of the funds it protects. The reader is meant
-for an offline device that keeps photos in memory only. The weights contain
-no seed and were trained on no real seed. Test seeds used for evaluation are
-random, valid and never used for funds; the photos of the test set are not
-published while the set is in use.
+for an offline device that keeps the still in memory only. The weights
+contain no seed and were trained on no real seed. Test seeds are random,
+valid and never used for funds. The WCC and the fingerprint are derived from
+the seed: keep them as secret as the words.
 
 ## Reproducibility
 
-The recipe rebuilds the published weights from public inputs:
-[`recipes/haller-1/README.md`](recipes/haller-1/README.md). Quantization and
-the reference vectors are reproduced byte for byte from the published float
-models; training on a GPU gives models of the same level, not the same bits.
-The simulated evaluation strips, derived from EMNIST, are not stored: they
-are regenerated identically from the official EMNIST archive
-(`recipes/haller-1/evalsim/regenerate.sh`).
-The detector recipe, [`recipes/haller-1-detector/README.md`](recipes/haller-1-detector/README.md),
-gives the frozen code of its 138 training and validation shards, the variety
-audit of each of them, their content digests and the manifest of the photos
-they were composed on, and gives the shipped detector byte for byte from its
-published float model and per-channel activation ranges.
+Each network has a recipe that starts from the official sources:
+[`recipes/haller-2-reader`](recipes/haller-2-reader/README.md) and
+[`recipes/haller-2-detector`](recipes/haller-2-detector/README.md).
+
+- **Exact steps.** Downloads (SHA-256), generated data, quantization, height
+  factor and export are deterministic. The published float weights
+  (`recipes/haller-2-reader/data`, `recipes/haller-2-detector/data`, with the
+  activation ranges of the detector) quantize to the published int16 files
+  bit for bit.
+- **Training** on a GPU gives networks of the same level, not the same bits.
+- **Reader, rebuilt from scratch with the recipe** (one RTX 3060):
+  - 1,872 BIP39 words cut from tuning photos, weighted by writing: 93.63 % against 93.49 % for the
+    published reader (paired difference +0.14 point, 95 % interval −0.55 to
+    +0.85; three training runs of the published reader with different random
+    seeds: 93.38 to 93.51 %);
+  - full reading of 1,962 pages with the published detector (97 test photos:
+    the 89 files shared with the Haller-1 test set and 8 volunteer photos;
+    147 tuning photos; 1,718 simulated pages): 1,415 seeds exact against
+    1,417, 0 wrong verified on both.
+- **Detector, rebuilt from scratch with the recipe:** TBD (reproduction in
+  progress; it trains without the 15 unpublished photos of blank paper and 16
+  card variants).
 
 ## Versioning
 
@@ -243,11 +312,11 @@ SHA-256 digests; see [`RELEASING.md`](RELEASING.md) and
 ## Citation
 
 ```bibtex
-@software{haller1,
-  title   = {Haller-1: a handwritten BIP39 word recognizer},
+@software{haller2,
+  title   = {Haller-2: a handwritten BIP39 seed reader},
   author  = {{Pizza Bitcoiner}},
   year    = {2026},
-  version = {haller-1},
+  version = {haller-2},
   url     = {https://github.com/haller-project/haller}
 }
 ```

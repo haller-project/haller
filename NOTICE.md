@@ -10,26 +10,34 @@ any copy of the weights.
 
 | Material | License or terms | Used for | Redistributed here |
 |---|---|---|---|
-| GNHK (GoodNotes Handwriting Kollection) | CC BY 4.0 | real word images: training of all three networks, detector pages, Emuru styles | no raw image; derived files, see below |
+| GNHK (GoodNotes Handwriting Kollection) | CC BY 4.0 | real word images: training of the Haller-1 networks and of the Haller-2 reader, detector pages of both versions, Emuru styles | no raw image; derived files, see below |
 | EMNIST (from NIST Special Database 19) | no license stated; citation requested by the authors; NIST asks to be acknowledged as the source | letters of the synthetic words and pages | nothing; the simulated evaluation strips derived from the test split are regenerated from the official archive by `recipes/haller-1/evalsim/regenerate.sh` |
+| NIST Special Database 19, 2nd edition | NIST Standard Reference Data; no license of its own; NIST terms of use, credit requested | Haller-2: letters of one writer per synthetic word, digits of the letter-box pages | nothing |
 | Google Fonts, 294 font files | SIL Open Font License 1.1 | rendering of synthetic words and pages | no font file |
 | Google Fonts, 18 font files | Apache License 2.0 | rendering of synthetic words and pages | no font file |
 | Emuru model (`blowing-up-groundhogs/emuru`) | MIT | generation of BIP39 words in the style of GNHK writers (lowercase expert) | generated word images in `recipes/haller-1/data/emuru_*.npz`; the model's code, `haller/emuru_model.py` (copyright notice and license in the file) |
 | Qwen3-VL-4B-Instruct | Apache License 2.0 | check of the generated words (accept or reject) | nothing |
+| Photos of handwriting on Flickr and Wikimedia Commons, found through Openverse and the sites' own search (5,558 photos listed) | per photo: CC BY 2.0 to 4.0, CC0 1.0, Public Domain Mark 1.0, public domain | Haller-2: real handwritten words of the reader and of the detector pages, capital letters of the WCC lines | no image; the URL, crop, label, author, license and attribution of every photo in `recipes/haller-2-reader/real-words/` |
+| EWCCE-DATA, CSAFE Handwriting Database, ScaDS.AI German Handwriting, Copiste d'un jour (BAnQ), Forensic Handwriting Examination Reference Dataset (Greater Poland), CREMMA-Wikipedia | CC BY 4.0 | Haller-2: real handwritten words of the reader and of the detector pages | no image; crop and transcription of every word used, in the manifests of `recipes/haller-2-reader/real-words/` |
+| Kaggle "Handwriting Recognition", uploaded by user `landlord` | CC0 1.0, as displayed on the dataset page | Haller-2 reader: handwritten names | no image and no label (the labels are read from the dataset itself) |
+| Debian packages of the DejaVu, Liberation and Noto Mono fonts | DejaVu: Bitstream Vera license and its DejaVu changes; Liberation 2.1.5 and Noto Mono: SIL Open Font License 1.1; Liberation Sans Narrow 1.07.6: GPL-2 with font exception | Haller-2 detector: printed text of the simulated pages | no font file |
 | BIP39 word lists | as distributed with the MIT-licensed reference implementation (`trezor/python-mnemonic`) and `embit` | labels, dictionary decoding, non-target words | `data/bip39_english.txt`, `data/other_words.txt` (accents removed) |
 | SeedSigner | MIT | page detection and normalization code imported at data generation, C library for inference, printed seed card templates | `data/cards/card12.png`, `data/cards/card24.png` (fronts of the 12- and 24-word cards); `recipes/haller-1/evalsim/preprocess.py` (normalization code of the time) |
 | Printed seed card templates of other makers and projects (25 templates, `recipes/haller-1-detector/data/card_templates.json`; 7 under MIT, 18 without a stated license) | each template's own terms (column `license`) | detector: blank templates drawn on simulated pages | no template file; their word boxes (`recipes/haller-1-detector/gen/data/modeles_cartes/cases.json`) and digests |
-| Photos of blank supports and blank printed cards taken for Haller | MIT (datasets of the Haller-1 release) | detector: real backgrounds and real cards under simulated handwriting | as datasets of the release, not in the git history; exception: the drawings, logos and trademarks of the third-party cards shown remain the property of their holders and are not covered by the MIT License |
+| Photos of blank supports and blank printed cards taken for Haller | MIT (datasets of the Haller-1 release; `haller-2-detector-inputs` for Haller-2) | detector: real backgrounds and real cards under simulated handwriting | as datasets of the releases, not in the git history; exception: the drawings, logos and trademarks of the third-party cards shown remain the property of their holders and are not covered by the MIT License |
 
-Not used by Haller-1: the Kaggle "Handwriting Recognition" names (CC0,
-`haller/names.py`, used only by experiments), and the generated photos of
-the gpt-image-2 datasets published with the release (training data of later
-versions).
+Not used by Haller-1 or Haller-2: the generated photos of the gpt-image-2
+datasets published with the Haller-1 release. The Kaggle "Handwriting
+Recognition" names are used by Haller-2 only.
+
+Haller-2 also reuses lots of the Haller-1 recipe (cursive-font words, BIP39
+words generated by Emuru in the hands of GNHK writers, GNHK words), under the
+terms given below for those sources.
 
 ## Attributions
 
 **Third-party card designs in the photos.** The photos of the datasets
-`haller-blank-cards` and `haller-1-detector-inputs` show blank seed backup
+`haller-blank-cards`, `haller-1-detector-inputs` and `haller-2-detector-inputs` show blank seed backup
 cards of SeedSigner and of other makers and projects. The drawings, logos,
 trademarks and printed designs of these cards remain the property of their
 respective holders and are not covered by the MIT License; each keeps its
@@ -63,6 +71,67 @@ photographs. No EMNIST image, and no image derived from one, is distributed
 with Haller: the simulated evaluation strips of Haller-1, written with letters
 of the EMNIST test split, are regenerated by the user from the official NIST
 archive (`recipes/haller-1/evalsim/regenerate.sh`, checked against digests).
+
+**Real handwritten words of Haller-2.** The reader and the detector pages of
+Haller-2 use words cut from the sources below. No image is redistributed:
+`python -m haller.realwords` downloads each source from its official location
+(pinned version, SHA-256 checked) and cuts the words again from the manifests
+of `recipes/haller-2-reader/real-words/`. The manifests hold, for each word,
+its source file, its crop and its transcription; the transcriptions taken
+from a dataset under CC BY 4.0 keep that license. Changes: words were cut
+from the pages, straightened, normalized to ink maps 32 pixels high and, for
+the detector, pasted onto simulated pages.
+
+- Photos of Flickr and Wikimedia Commons: each photo keeps its own license.
+  The title, author, license, page and attribution of each of the 5,558
+  photos are in `recipes/haller-2-reader/real-words/openverse-files.jsonl.gz`.
+  Some photos show people; only their address and the coordinates of the
+  words cut from them are published, never an image.
+- EWCCE-DATA: English Writing Corpus Collection and Evaluation, Tishk
+  International University, Mendeley Data, V1, doi:10.17632/cd874w6g5k.1,
+  CC BY 4.0.
+- Crawford, A., Ray, A., Carriquiry, A., Kruse, J., Peterson, M. (2019). CSAFE
+  Handwriting Database. Iowa State University. Dataset.
+  https://doi.org/10.25380/iastate.10062203.v2, CC BY 4.0.
+- Burghardt, T., Alzin, A. (2026). ScaDS.AI German Line- and Word-Level
+  Handwriting Dataset (Version 1.0). Zenodo.
+  https://doi.org/10.5281/zenodo.18301532, CC BY 4.0.
+- "Copiste d'un jour", Bibliothèque et Archives nationales du Québec (BAnQ),
+  https://github.com/banq-dcn/Copiste-d-un-jour, CC BY 4.0.
+- Dzida, J. (2026). Forensic Handwriting Examination Reference Dataset:
+  Standardized Script Samples from an Adult Population in Greater Poland
+  (N=300). Zenodo. https://doi.org/10.5281/zenodo.23070551, CC BY 4.0.
+- Chagué, A., Clérice, T., Van Kote, E., Carrow, J. et al., CREMMA Wikipedia,
+  HTR-United, https://github.com/HTR-United/cremma-wikipedia,
+  doi:10.5281/zenodo.7781380, CC BY 4.0.
+- Kaggle "Handwriting Recognition", uploaded by user `landlord`,
+  https://www.kaggle.com/datasets/landlord/handwriting-recognition, shown as
+  CC0 1.0; the origin of the forms is not documented. The forms carry first
+  names and surnames: neither their images nor their labels are published
+  here.
+
+**NIST Special Database 19.** P. Grother, K. Hanaoka, "NIST Special Database
+19, Handprinted Forms and Characters, 2nd Edition", National Institute of
+Standards and Technology, 2016. Standard Reference Data, downloaded from NIST
+by `python -m haller.nist download`; not redistributed. Changes: letters were
+cropped, resized, slanted, joined into words and rendered into simulated images.
+
+**System fonts of the printed text** (Haller-2 detector): downloaded from
+snapshot.debian.org by `recipes/haller-2-detector/fetch_print_fonts.py` and
+checked against `recipes/haller-2-detector/data/print_fonts.sha256`: DejaVu
+2.37 (Bitstream Vera Fonts license, with the DejaVu changes in the public
+domain), Liberation 2.1.5 (SIL Open Font License 1.1), Liberation Sans Narrow
+1.07.6 (GPL-2 with font exception), Noto Mono (SIL Open Font License 1.1).
+No font file is redistributed.
+
+**Printed seed card templates** (detector of both versions): downloaded from
+their sources and rendered by `recipes/haller-2-detector/fetch_card_templates.py`;
+never redistributed. Their makers and terms are listed in
+`recipes/haller-1-detector/data/card_templates.json`. Our annotations of the
+templates (write boxes, printed text) are in
+`recipes/haller-2-detector/data/card_templates/`. For the reader,
+`data/composed_page_draws.json` holds the geometry of the writing zones of 28 card
+templates (positions and sizes, no image) used to draw synthetic strips.
 
 **Fonts.** Each font is downloaded by `haller.fonts` from the google/fonts
 repository at a pinned commit, checked against `data/fonts.sha256` and

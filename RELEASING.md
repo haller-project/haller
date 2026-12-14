@@ -20,10 +20,10 @@ carries the files that are not in the git history.
 
 | File | Source |
 |---|---|
-| `haller-N-*.npz` | the weights, byte for byte those embedded in SeedSigner; listed in `releases/VERSION/weights.sha256` |
+| `haller-N-*.npz`, `haller-N.bin` | the weights, byte for byte those embedded in SeedSigner (from Haller-2, the fork reads the packed `haller-N.bin`); listed in `releases/VERSION/weights.sha256` |
 | `SHA256SUMS` | SHA-256 of every release file |
 | `MODEL_CARD.md` | `MODEL_CARD.md` at the tagged commit |
-| `RECIPE.md` | `releases/VERSION/RECIPE.md` if present, else `recipes/haller-N/README.md` |
+| `RECIPE.md` | `releases/VERSION/RECIPE.md` if present, else `recipes/haller-N/README.md` (Haller-1); from Haller-2 each network has its recipe `recipes/haller-N-*/README.md`, read in the repository at the tag and not attached |
 | `EVALUATION.md` | `releases/VERSION/EVALUATION.md` |
 | `NOTES.md` | `releases/VERSION/NOTES.md`, also the text of the GitHub release |
 | `LICENSE`, `NOTICE.md` | license and third-party notices; `NOTICE.md` accompanies the weights |
@@ -37,7 +37,8 @@ Weights are never committed outside `recipes/` data, and never under
 1. **Prepare** in a commit: `releases/VERSION/` (notes, evaluation report,
    `weights.sha256`), `MODEL_CARD.md`, the `## VERSION (date)` section of
    `CHANGELOG.md`, the recipe. No `TBD` may remain. In the SeedSigner fork,
-   update `resources/handwriting/haller-weights.json` (version and digests)
+   update `haller-weights.json` (version and digests; `resources/handwriting/`
+   for Haller-1, `resources/haller/` from Haller-2)
    and run its tests.
 2. **Push the release commit** to `master` of the repository with the usual
    branch push. Commits are published with author and committer dates in UTC,
@@ -46,9 +47,18 @@ Weights are never committed outside `recipes/` data, and never under
 3. **Tag locally**:
 
    ```bash
-   scripts/release.sh VERSION --weights SEEDSIGNER/src/seedsigner/resources/handwriting --dry-run
-   scripts/release.sh VERSION --weights SEEDSIGNER/src/seedsigner/resources/handwriting
+   scripts/release.sh VERSION --weights DIR --dry-run
+   scripts/release.sh VERSION --weights DIR
    ```
+
+   `DIR` holds every file of `weights.sha256` and, when present, the manifest
+   `haller-weights.json` of the fork, which the script checks too. For
+   Haller-1: `SEEDSIGNER/src/seedsigner/resources/handwriting`. For Haller-2:
+   `haller-2.bin` and `haller-weights.json` from
+   `SEEDSIGNER/src/seedsigner/resources/haller`, plus the two `.npz` files
+   (`python tools/fetch_weights.py` in the fork, or the float weights of the
+   recipes quantized again). Only the listed files are attached; any other
+   file of `DIR`, such as a provenance note, is not.
 
    The script checks a clean working tree, the release documents, the absence
    of `TBD`, that the tag does not exist, that the weights match
@@ -76,7 +86,7 @@ Decided on 20/11/2026, for Haller-1 and every later version.
 |---|---|---|
 | Training | simulated data and their generators; photos of blank seed supports taken by the maintainer (hands and background included); photos of participants whose consent explicitly covers publication | yes, all of it |
 | Validation | data used to choose epochs, temperature and thresholds | yes |
-| Test | SeedSigner camera photos (`eval_v3`) and their phone pairs; photos of participants of the write-a-seed campaign; images found on the web | no, while the set is in use |
+| Test | photos taken by a SeedSigner camera, and the same pages taken by a phone; photos of participants of the project's handwriting collection (write-a-seed site); images found on the web | no, while the set is in use |
 
 **Why the test set stays private.** Once a test set is public, it ends up,
 directly or through copies, in the training data of later models, ours or
@@ -87,7 +97,8 @@ seen. Images found on the web are not ours to redistribute in any case.
 
 1. **Manifest.** Each release publishes the manifest of its test set, built
    by `python -m haller.test_manifest build` (see the module): the SHA-256 of
-   every file, the number of photos and their composition by world, source,
+   every file, the number of photos and their composition by capture (`world`:
+   SeedSigner camera, phone, web, composited), source,
    writing, support and number of words; no image, no seed, no file name.
    The SHA-256 of the manifest is quoted in the model card and in
    `releases/VERSION/EVALUATION.md`. The set cannot change after the results
@@ -97,19 +108,20 @@ seen. Images found on the web are not ours to redistribute in any case.
 3. **Third-party models.** On request (issue of this repository), we evaluate
    another model on the private set with the same code and publish the
    numbers, with the manifest digest of the set used.
-4. **Replaced sets are published.** When a version uses a new test set (for
-   example at Haller-2), the previous set is published, and anyone can check
+4. **Replaced sets are published.** When a version uses a new test set, the
+   previous set is published, and anyone can check
    it against its manifest (`python -m haller.test_manifest verify`). Only
    files that may be redistributed are published: our own photos (with the
    agreement of the people who wrote the seeds), participants' photos whose
    consent covers publication; photos sent with an evaluation consent only,
    or with a training consent that did not mention publication, are never
    published, and images found on the web are listed by their source address,
-   not redistributed. The manifest says which files are withheld.
+   not redistributed. The manifest says which files are withheld. Haller-2
+   keeps 89 files of the Haller-1 test set: that set stays private.
 
 **Participants' consents.** The write-a-seed site records with each photo the
 version of the consent wording accepted. Version 1 (photos received before
-20/11/2026): training, no publication. Version 2: training and publication in
+2026-11-20): training, no publication. Version 2: training and publication in
 the open training dataset. Only version 2 or later lets a photo enter the
 published training set; the export of the site applies this filter.
 
@@ -121,7 +133,7 @@ published.
 
 ## Conditions for haller-1
 
-Decision of 2026-11-22: Haller-1 is released as it stands, after the launch
+On 2026-11-22, Haller-1 was released as it stood, after the launch
 video, without a verification retraining (a fix follows if a gap is
 reported; Haller-2 follows). The conditions set on 2026-11-20 (photos of the
 `eval_v3` set, 300 photos of participants) are left to Haller-2. Before the
@@ -137,6 +149,26 @@ tag:
 4. The datasets of the release (blank supports, blank cards, gpt-image-2
    pilot and v2) carry `LICENSE` (MIT), a README and `SHA256SUMS`, and hold
    no seed of a test bench.
+
+## Conditions for haller-2
+
+Haller-2 does not meet the conditions of 2026-11-20 either: its test set holds
+20 photos of real handwriting, one of them from a participant, and 70 photos
+of blank cards with simulated writing. The model card says so; its
+measurements rest mostly on simulated pages. Before the tag:
+
+1. The model card, `releases/haller-2/` and the changelog contain no `TBD`:
+   the reproduction of the detector from its recipe is reported in the model
+   card and in `EVALUATION.md` before the tag.
+2. The three weight files are those of the SeedSigner fork
+   (`weights.sha256`, `haller-weights.json`), each network with its recipe.
+3. The manifest of the test set is committed as
+   `releases/haller-2/test-manifest.json` and its SHA-256 quoted in the model
+   card and in `releases/haller-2/EVALUATION.md`.
+4. The dataset `haller-2-detector-inputs` (photos of blank supports and
+   cards) carries `LICENSE` (MIT), a README and `SHA256SUMS` matching
+   `recipes/haller-2-detector/data/photo_inputs.sha256`, and holds no seed of
+   a test bench.
 
 ## Making the repository public
 

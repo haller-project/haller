@@ -168,9 +168,9 @@ def multitask_text(vocabulary: "Vocabulary", rng: np.random.Generator, word_rng:
     return text, kind, info
 
 
-# Check code lines (Synthesizer(grammar="code")): the six letters of the Word Check Code (MCC draft 0.3.0,
-# alphabet of 16 capitals without vowels nor V), written as two groups of three ("RGN KXR") or joined, sometimes
-# after a label. The case follows the writing styles: capitals, lowercase, or a capital initial.
+# Check code lines (Synthesizer(grammar="code")): the six letters of the Word Check Code (alphabet of 16 capitals
+# without vowels nor V), written as two groups of three ("RGN KXR") or joined, sometimes after a label.
+# The case follows the writing styles: capitals, lowercase, or a capital initial.
 CODE_ALPHABET = "GHJKMNPQRSTUWXYZ"
 CODE_WORDS = (("", 0.60), ("code", 0.15), ("check code", 0.08), ("check", 0.05), ("cc", 0.06), ("mcc", 0.06))
 CODE_COLON = 0.5          # "code:" rather than "code"

@@ -1,22 +1,89 @@
 # Haller
 
-Haller reads handwritten BIP39 words. This repository is its training
-pipeline: from public data only, it produces the quantized weights read by
-`seedsigner.helpers.handwriting` in a SeedSigner fork, to load a seed from a
-photo of handwritten words
-([`handwritten-seed` branch](https://github.com/haller-project/seedsigner-haller/tree/handwritten-seed), see
-`docs/handwritten_seeds.md` there). Photos taken by users are never used.
+Haller reads handwritten BIP39 seed words from a still taken by the camera of
+a signing device. This repository is its training pipeline: it produces the
+quantized weights read by a portable C engine. The engine's first
+integration is a SeedSigner fork
+([`handwritten-seed` branch](https://github.com/haller-project/seedsigner-haller/tree/handwritten-seed),
+see `docs/handwritten_seeds.md` there); the same engine also runs on an
+ESP32-P4 board. The recipes rebuild the weights from public data only; the
+published weights also used a few unpublished photos and private tuning photos
+(see [`MODEL_CARD.md`](MODEL_CARD.md#training-data)). Photos taken by users are
+never used for training.
 
-**Haller-1** is the first version (tag `haller-1`); the following ones will be
-Haller-2, Haller-3, and so on.
+**Haller-2** is the current version (tag `haller-2`). **Haller-1**, the first
+version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version).
 
 ## Status: proof of concept
 
-The reading engine and the Haller-1 weights are complete and measured (see
-[Evaluation](#evaluation)). The SeedSigner integration is a proof of concept:
-its user experience is not final and it is not proposed upstream.
+The reading engine and the Haller-2 weights are complete and measured. The
+SeedSigner integration is a proof of concept: its user experience is not
+final and it is not proposed upstream. Haller saves you typing your words;
+it does not replace reading them.
 
-## Haller-1 model card
+## Haller-2
+
+Full description, data and limits: [`MODEL_CARD.md`](MODEL_CARD.md).
+Measurements: [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md).
+
+| Weights | Role | SHA-256 |
+|---|---|---|
+| `haller-2-detector.npz` | word detector: finds the words, their line numbers, the cards, the fingerprint line, the Word Check Code line, text that is not part of the seed and crossed-out words | `327a33b8a1323bc70648c75752c55de6ef664c163f90188332b25a37e868f01e` |
+| `haller-2-reader.npz` | multitask reader: reads each BIP39 word, the fingerprint and the Word Check Code | `aed55c75c37505c8dcdcccc0d8d71b7b9ecf362cbed9c89e98b3e7a3a150eeee` |
+| `haller-2.bin` | both networks in the one file read by the engine of the fork | `a073ef30ea0abab6ac7ddbe33631238f409d203fbd1790a809cd2fb6a9d08b17` |
+
+The weights are attached to the `haller-2` release. The engine computes in
+16-bit integers and gives the same bits on x86, on a Raspberry Pi Zero and on
+an ESP32-P4.
+
+**What you can rely on.** You may write two lines next to your words, both
+recommended, neither required: the master key fingerprint (BIP32, 8
+hexadecimal digits) and the Word Check Code (WCC), 6 letters that the fork
+computes from the words. A seed is announced as verified only when the
+fingerprint is read and matches it: 0 wrong seed among 4,799 verified fresh
+test pages, and at most about 1e-6 per scan under the assumptions given in
+the model card. When the WCC matches as well, the fork lets you skip the
+word-by-word comparison, which stays recommended; otherwise you compare every
+word with your paper.
+
+**Results** against Haller-1 as published, on the same pages, each read once
+(exact seeds weighted 0.6 capitals, 0.3 lowercase, 0.1 cursive, the order in
+which Haller recommends the writing styles):
+
+| Pages | Haller-1 | Haller-2 |
+|---|---:|---:|
+| Fresh simulated pages (9,707) | 65.2 % | **72.8 %** |
+| Fresh hard layouts (1,926) | 52.1 % | **72.3 %** |
+| Test-set photos (90; 70 with simulated writing): exact / words read | 52 / 939 | **56 / 1,076** |
+| Raspberry Pi Zero, 17 photos of handwritten seeds | 251.9 s | **123.1 s** |
+
+### Reproducing Haller-2
+
+Each network has a recipe that starts from the official sources (pinned
+versions, SHA-256 checked) and regenerates every synthetic image from fixed
+random seeds:
+
+- [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md): synthetic
+  and real word datasets, a base reader trained from scratch, the Haller-2
+  reader fine-tuned from it, quantization, packing.
+- [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md):
+  training pages, an ensemble of six detectors distilled into one,
+  quantization, height calibration factor, export.
+
+Downloads accept a local copy of the sources: `--mirror DIR` or
+`HALLER_SOURCES_MIRROR=DIR`, laid out as `DIR/<source>/<version>/<file>`;
+a file is used only when its SHA-256 matches. No dataset is redistributed in
+this repository. Training on a GPU gives networks of the same level, not the
+same bits; every other step is exact.
+
+## Haller-1 (previous version)
+
+This part documents Haller-1 as released with the tag `haller-1`: four
+networks read by the Python package `seedsigner.helpers.handwriting` of the
+fork at that time. Its model card is
+[`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md).
+
+### Model card
 
 **Architecture.** Two networks of the same architecture, called experts: a
 small fully convolutional network (`haller/model.py`, about 164,000
@@ -36,7 +103,7 @@ words, then the BIP39 checksum chooses the seed. Weights are quantized to
 The fingerprint expert has the architecture of the word experts, fine-tuned
 from the capitals expert on fingerprint lines
 ([recipe](recipes/haller-1-fingerprint/README.md)); the detector is described
-in [Word detector](#word-detector) and [`MODEL_CARD.md`](MODEL_CARD.md). Each
+in [Word detector](#word-detector) and [`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md). Each
 file has an exact recipe in `recipes/` (data, float model, quantization).
 
 **Intended use.** Reading BIP39 seeds written by hand on an official
@@ -94,10 +161,10 @@ own licenses, listed in [Data sources and licenses](#data-sources-and-licenses)
 and [`NOTICE.md`](NOTICE.md), which accompanies the weights.
 
 The full model card, with the word detector and the evaluation of the
-release, is [`MODEL_CARD.md`](MODEL_CARD.md); releases are made as described
+release, is [`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md); releases are made as described
 in [`RELEASING.md`](RELEASING.md) and listed in [`CHANGELOG.md`](CHANGELOG.md).
 
-## Data
+### Data
 
 Every sample is an ink map 32 pixels high and at most 256 wide, produced by
 SeedSigner's own normalization (`seedsigner.helpers.handwriting.preprocess`,
@@ -149,7 +216,7 @@ through the same code; a change to `preprocess.py` requires regenerating all dat
   the label, and one-edit readings are confirmed by a vision model. This set
   was not used for Haller-1.
 
-### Datasets of the release
+#### Datasets of the release
 
 Published with the Haller-1 release under the MIT License, each with a
 README and `SHA256SUMS`: `haller-1-detector-inputs` (1,117 of the 1,213
@@ -163,7 +230,7 @@ two sets of photos of handwritten test seeds generated by gpt-image-2
 (`haller-gptimage2-pilot`, `haller-gptimage2-v2`, with word strips; not used
 by Haller-1). Every seed in them is a random test seed that never held funds.
 
-## Setup
+### Setup
 
 Linux x86-64, Python 3.10 or later, `make` and a C compiler (the C library of
 SeedSigner is built on first use), an NVIDIA GPU for training. The training
@@ -218,7 +285,7 @@ Each generation process takes about 1 GB of memory and 20 minutes per shard of
 50,000 words on a laptop CPU core: the loops below start
 one process per shard; with less memory, start them in smaller groups.
 
-### What can be reproduced
+#### What can be reproduced
 
 [`recipes/haller-1`](recipes/haller-1/README.md) reproduces the published
 weights: the code versions that made their data, the float models, the data
@@ -264,7 +331,7 @@ that cannot be regenerated and the content digests of every file.
   bit-reproducible (GPU sampling, served model): the strips used by the
   lowercase expert are published in `recipes/haller-1/data`.
 
-## Reproducing Haller-1: capitals expert
+### Reproducing Haller-1: capitals expert
 
 ```bash
 # 1. Synthetic shards: 16 x 50,000 words, seed 1000 + i (one process per shard)
@@ -317,7 +384,7 @@ them exactly from the published float models (see [What can be reproduced](#what
 on SeedSigner's 1,605 test photos the same results as before within one or two
 seeds.
 
-## Word detector
+### Word detector
 
 `haller-1-detector.npz` finds the words, the line numbers and the seed cards on
 a photo reduced to 288 x 384 pixels (11 output maps, see `haller/detector.py`);
@@ -343,7 +410,7 @@ pages of the earlier 8-map detector (9 target channels, still read by the
 training). The exact recipe of the detector of Haller-1 is
 [`recipes/haller-1-detector/README.md`](recipes/haller-1-detector/README.md).
 
-## Inference: SeedSigner's C library
+### Inference: SeedSigner's C library
 
 The quantized network and the dictionary decoding are computed by
 SeedSigner's C library (`src/seedsigner/helpers/handwriting/native/handwriting.c`),
@@ -364,7 +431,7 @@ The float model is computed by PyTorch only (`haller.model.folded_forward`,
 with the exported weights), for the calibration of the quantization and the
 filters.
 
-### Reference vectors
+#### Reference vectors
 
 `haller.quantize` writes, next to `OUT.npz`, `OUT-vectors.json` when given
 `--strips` sources; `haller.vectors` writes them for existing weights:
@@ -428,7 +495,7 @@ arguments stops on it). The code of the Emuru model is part of haller
 commit used for Haller-1), and every Hugging Face repository is read at a fixed
 commit (`emuru_model.REVISIONS`): no code is downloaded and run.
 
-## Reproducing Haller-1: lowercase expert
+### Reproducing Haller-1: lowercase expert
 
 SeedSigner reads again with `haller-1-lowercase.npz` the photos whose seed
 is not valid with the capitals expert. Same architecture, trained on more
@@ -481,7 +548,7 @@ image is WORD.", as `haller.filter verify`) and composed by `haller.emuru.compos
 with seeds 31 to 33; [`recipes/haller-1`](recipes/haller-1/README.md) gives
 the details and the data. The epoch selected was 10.
 
-## Hardware
+### Hardware
 
 - Synthetic and real data: CPU, one process per shard.
 - Generated handwriting (Emuru) and training: a single NVIDIA RTX 3060, about
@@ -492,7 +559,7 @@ the details and the data. The epoch selected was 10.
   The quantized Haller-1 capitals expert reads 96.32 % of its simulated strips
   and 98.26 % of its real strips (float model: 96.37 % and 98.26 %).
 
-## Evaluation
+### Evaluation
 
 `EVAL.npz` holds word strips cut from full photos of handwritten seeds by the
 page reader of the time (`recipes/haller-1/evalsim/cut.py`), with their BIP39 word: 9,156 strips from
@@ -516,7 +583,7 @@ Synthetic: 16 shards of 50,000 words; GNHK: train split; Emuru: 12,744
 filtered words, listed twice; names: 151,000 filtered samples. The capitals expert 8
 epochs, the others 10 (best epoch 8 for the wide model, 10 for B and B2).
 
-### End to end
+#### End to end
 
 Development measurements of the word experts, with the engine of the time
 (page rules before the word detector, no fingerprint check); the results of
@@ -567,7 +634,7 @@ test split (BIP39 words written in lowercase, 2,980 crops):
 | Blend of capitals (0.3 to 0.5) and lowercase, words only | | 71.2 % |
 | Capitals, then lowercase or blend (Haller-1) | 95 / 0 / 147 | |
 
-### Calibration
+#### Calibration
 
 The engine uses the word scores of the decoder, divided by a temperature, as
 log-likelihoods: the probability of a seed given the photo and the BIP39
@@ -599,7 +666,12 @@ the earlier products of word probabilities at temperature 1.2, which gave
 ## Data sources and licenses
 
 Datasets are downloaded by the user; no dataset is redistributed in this
-repository. `recipes/haller-1/data` holds files derived from GNHK (words
+repository. Haller-2 adds real handwriting from public photos (Flickr,
+Wikimedia Commons) and datasets (EWCCE-DATA, CSAFE, ScaDS.AI German, BAnQ,
+Wielkopolska, CREMMA, Kaggle), NIST Special Database 19 and Debian system
+fonts; their licenses and attributions are in [`NOTICE.md`](NOTICE.md) and in
+the manifests of `recipes/haller-2-reader/real-words/`. The list below gives
+the sources of Haller-1, which Haller-2 also uses. `recipes/haller-1/data` holds files derived from GNHK (words
 generated in the style of GNHK writers, a selection mask of GNHK samples),
 under the terms and attributions of [`NOTICE.md`](NOTICE.md). Files derived
 from EMNIST are never stored: the simulated evaluation strips are regenerated
@@ -632,6 +704,14 @@ MIT, see `LICENSE`.
 ## Citation
 
 ```bibtex
+@software{haller2,
+  title   = {Haller-2: a handwritten BIP39 seed reader},
+  author  = {{Pizza Bitcoiner}},
+  year    = {2026},
+  version = {haller-2},
+  url     = {https://github.com/haller-project/haller}
+}
+
 @software{haller1,
   title   = {Haller-1: a handwritten BIP39 word recognizer},
   author  = {{Pizza Bitcoiner}},

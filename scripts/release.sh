@@ -7,9 +7,10 @@
 #                      [--dry-run] [--allow-tbd]
 #
 #   VERSION     haller-N or haller-N.M
-#   --weights   directory holding the weights of the release (for example the
-#               resources/handwriting directory of the SeedSigner checkout);
-#               each file must match releases/VERSION/weights.sha256
+#   --weights   directory holding the weights of the release, each file
+#               matching releases/VERSION/weights.sha256 (haller-N-*.npz and,
+#               from haller-2, the packed haller-N.bin), and optionally the
+#               manifest haller-weights.json of the SeedSigner fork
 #   --commit    commit to tag (default: the commit of the remote branch
 #               origin/master whose tree is the tree of HEAD, see RELEASING.md)
 #   --out       release files directory (default: dist/VERSION)
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
         --out) OUT="${2:?}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --allow-tbd) ALLOW_TBD=1; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         -*) die "unknown option $1" ;;
         *) [ -z "$VERSION" ] || die "one version only"; VERSION="$1"; shift ;;
     esac
@@ -58,12 +59,18 @@ REL="releases/$VERSION"
 for f in "$REL/NOTES.md" "$REL/EVALUATION.md" "$REL/weights.sha256" MODEL_CARD.md CHANGELOG.md LICENSE NOTICE.md; do
     [ -f "$f" ] || die "missing $f"
 done
-if [ -f "$REL/RECIPE.md" ]; then RECIPE="$REL/RECIPE.md"; else RECIPE="recipes/$MAJOR/README.md"; fi
-[ -f "$RECIPE" ] || die "missing recipe ($REL/RECIPE.md or recipes/$MAJOR/README.md)"
+# Recipe attached to the release: releases/VERSION/RECIPE.md, else recipes/haller-N/README.md (haller-1). From
+# haller-2 each network has its own recipe, recipes/haller-N-*/README.md, read in the repository and not attached.
+RECIPE=""
+if [ -f "$REL/RECIPE.md" ]; then RECIPE="$REL/RECIPE.md"; elif [ -f "recipes/$MAJOR/README.md" ]; then RECIPE="recipes/$MAJOR/README.md"; fi
+RECIPES=()
+[ -n "$RECIPE" ] && RECIPES+=("$RECIPE")
+for r in recipes/"$MAJOR"-*/README.md; do [ -f "$r" ] && RECIPES+=("$r"); done
+[ "${#RECIPES[@]}" -gt 0 ] || die "missing recipe ($REL/RECIPE.md, recipes/$MAJOR/README.md or recipes/$MAJOR-*/README.md)"
 grep -q "^## $VERSION\b" CHANGELOG.md || die "CHANGELOG.md has no '## $VERSION' section"
 grep -q "\`$VERSION\`" MODEL_CARD.md || die "MODEL_CARD.md does not name \`$VERSION\`"
 
-TBD=$(grep -n -w "TBD" "$REL/NOTES.md" "$REL/EVALUATION.md" MODEL_CARD.md CHANGELOG.md "$RECIPE" || true)
+TBD=$(grep -n -w "TBD" "$REL/NOTES.md" "$REL/EVALUATION.md" MODEL_CARD.md CHANGELOG.md "${RECIPES[@]}" || true)
 if [ -n "$TBD" ]; then
     n=$(printf '%s\n' "$TBD" | wc -l)
     if [ "$ALLOW_TBD" = 1 ]; then warn "$n lines with TBD placeholders (accepted by --allow-tbd)"
@@ -106,7 +113,7 @@ fi
 mapfile -t NAMES < <(awk '{print $2}' "$REL/weights.sha256")
 [ "${#NAMES[@]}" -gt 0 ] || die "$REL/weights.sha256 is empty"
 for name in "${NAMES[@]}"; do
-    [[ "$name" == "$MAJOR-"*.npz ]] || die "weight $name does not start with $MAJOR-"
+    [[ "$name" == "$MAJOR-"*.npz || "$name" == "$MAJOR.bin" ]] || die "weight $name is neither $MAJOR-*.npz nor $MAJOR.bin"
     [ -f "$WEIGHTS/$name" ] || die "missing weight $WEIGHTS/$name"
 done
 (cd "$WEIGHTS" && sha256sum --quiet -c "$ROOT/$REL/weights.sha256") || die "weights differ from $REL/weights.sha256"
@@ -122,7 +129,7 @@ if [ -f "$WEIGHTS/haller-weights.json" ]; then
     while read -r digest name; do
         grep -q "\"$name\": \"$digest\"" "$M" || die "$M does not list $name with its digest"
     done < "$REL/weights.sha256"
-    [ "$(grep -c '\.npz": "' "$M")" = "${#NAMES[@]}" ] || die "$M lists other weights than $REL/weights.sha256"
+    [ "$(grep -cE '\.(npz|bin)": "' "$M")" = "${#NAMES[@]}" ] || die "$M lists other weights than $REL/weights.sha256"
     info "weights: SeedSigner manifest agrees"
 fi
 
@@ -134,7 +141,7 @@ if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then die "$OUT is not 
 mkdir -p "$OUT"
 for name in "${NAMES[@]}"; do cp "$WEIGHTS/$name" "$OUT/$name"; done
 git show "$COMMIT:MODEL_CARD.md" > "$OUT/MODEL_CARD.md"
-git show "$COMMIT:$RECIPE" > "$OUT/RECIPE.md"
+[ -z "$RECIPE" ] || git show "$COMMIT:$RECIPE" > "$OUT/RECIPE.md"
 git show "$COMMIT:$REL/EVALUATION.md" > "$OUT/EVALUATION.md"
 git show "$COMMIT:$REL/NOTES.md" > "$OUT/NOTES.md"
 git show "$COMMIT:LICENSE" > "$OUT/LICENSE"
@@ -142,6 +149,9 @@ git show "$COMMIT:NOTICE.md" > "$OUT/NOTICE.md"
 if git cat-file -e "$COMMIT:$REL/test-manifest.json" 2>/dev/null; then
     git show "$COMMIT:$REL/test-manifest.json" > "$OUT/test-manifest.json"
 fi
+# Only the files listed above are release files; a provenance note or any other file of the weights directory is
+# never attached.
+[ ! -e "$OUT/PROVENANCE.md" ] || die "PROVENANCE.md is not a release file"
 (cd "$OUT" && sha256sum -- * | grep -v ' SHA256SUMS$' > SHA256SUMS && sha256sum --quiet -c SHA256SUMS)
 info "release files in $OUT:"
 (cd "$OUT" && ls -l | tail -n +2 | awk '{printf "  %10s  %s\n", $5, $9}')
@@ -154,7 +164,8 @@ MESSAGE=$(mktemp)
     echo "Weights (SHA-256):"
     awk '{printf "  %s  %s\n", $1, $2}' "$REL/weights.sha256"
     echo
-    echo "Model card, recipe and evaluation report: release files of $VERSION."
+    if [ -n "$RECIPE" ]; then echo "Model card, recipe and evaluation report: release files of $VERSION."
+    else echo "Model card and evaluation report: release files of $VERSION; recipes: ${RECIPES[*]%/README.md}."; fi
 } > "$MESSAGE"
 if [ "$DRY_RUN" = 1 ]; then
     info "dry run: tag $VERSION not created; it would point to $COMMIT with the message:"
