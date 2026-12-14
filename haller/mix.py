@@ -8,6 +8,10 @@ fixed shares, written as training shards, then trained on by haller.train.
         (K shards, consecutive slices of one shuffled draw) and D/NAME_mix.json
         (strips drawn per lot). Also D/eval.npz, the simulated evaluation set
         (strips held out from the lots of --eval-from), if it does not exist.
+    python -m haller.mix haller1 --cursive C1.npz ... C8.npz --emuru DIR --gnhk GNHK_F.npz --out LOTS
+        The lots cursive, emuru and gnhk from the files of the Haller-1 recipe (cursive shards c1-c8,
+        published Emuru strips, filtered GNHK crops): same strips, lot fields added; the held-out images are
+        groups of 10 consecutive strips (cursive, Emuru training strips), Emuru styles, or GNHK pages.
     python -m haller.mix train NAME --out D [--val VAL.npz] -- OPTIONS
         haller.train on the shards of NAME (with --eval D/eval.npz), then the
         int16 weights NAME_q.npz (haller.quantize, calibration on 3 000 strips
@@ -53,7 +57,9 @@ def h10(s: str) -> int:
     return int(hashlib.sha256(s.encode()).hexdigest(), 16) % 10
 
 
-def read_mixture(path: str, names=None) -> list:
+def read_mixture(path: str, names=None, without=()) -> list:
+    """Lines of a mixture file; lots of `without` are left out and the other shares scaled up (suffix -without-LOT
+    added to the names)."""
     lines = []
     for raw in open(path):
         t = raw.split("#", 1)[0].split()
@@ -72,6 +78,14 @@ def read_mixture(path: str, names=None) -> list:
         total = sum(s for _, s in shares)
         if abs(total - 1) > 1e-4:
             raise SystemExit(f"{name}: shares sum to {total}, not 1")
+        dropped = [l for l in without if any(l in spec.split("+") for spec, _ in shares)]
+        if dropped:
+            for l in dropped:
+                if any(l in spec.split("+") and spec != l for spec, _ in shares):
+                    raise SystemExit(f"{name}: {l} shares its part with other lots")
+            shares = [(l, s) for l, s in shares if l not in dropped]
+            total = sum(s for _, s in shares)
+            name += "".join(f"-without-{l}" for l in dropped)
         lines.append(dict(name=name, seed=seed, epochs=epochs, n=n, shares=[(l, s / total) for l, s in shares],
                           options=options))
     return lines
@@ -155,7 +169,8 @@ def write_eval(out: str, directory: str, meta: dict, names: list, total: int = 4
 
 
 def prepare(a):
-    lines = read_mixture(a.mixture, set(a.names.split(",")) if a.names else None)
+    lines = read_mixture(a.mixture, set(a.names.split(",")) if a.names else None,
+                         a.without.split(",") if a.without else ())
     needed = sorted({b for L in lines for s, _ in L["shares"] for b in s.split("+")})
     eval_from = a.eval_from.split(",") if a.eval_from else []
     meta = {lot: lot_meta(a.lots, lot) for lot in sorted(set(needed) | set(eval_from))}
@@ -198,6 +213,33 @@ def prepare(a):
         json.dump(dict(L, lots=info, shards=a.shards), open(os.path.join(a.out, L["name"] + "_mix.json"), "w"),
                   indent=1)
         print("prepared", L["name"], json.dumps(info), flush=True)
+
+
+def write_lot(path: str, parts: list):
+    d = {k: np.concatenate([p[k] for p in parts]) for k in ("x", "w", "y", "image")}
+    n = len(d["y"])
+    np.savez(path, **d, keep=np.ones(n, bool), alignment=np.full(n, "position"), holdout=np.array("image"))
+    print(path, n, "strips,", len(np.unique(d["image"])), "images", flush=True)
+
+
+def haller1(a):
+    os.makedirs(a.out, exist_ok=True)
+    parts = []
+    for i, f in enumerate(a.cursive, 1):
+        z = np.load(f)
+        n = len(z["y"])
+        parts.append(dict(x=z["x"], w=z["w"], y=z["y"].astype("U18"), image=np.array([f"c{i}-{j // 10}" for j in range(n)])))
+    write_lot(os.path.join(a.out, "cursive.npz"), parts)
+    z = np.load(os.path.join(a.emuru, "emuru_train.npz"))
+    parts = [dict(x=z["x"], w=z["w"], y=z["y"].astype("U18"),
+                  image=np.array([f"et-{j // 10}" for j in range(len(z["y"]))]))]
+    for k in (31, 32, 33):
+        z = np.load(os.path.join(a.emuru, f"emuru_c{k}.npz"))
+        parts.append(dict(x=z["x"], w=z["w"], y=z["y"].astype("U18"), image=np.array([f"ec-{s}" for s in z["style"]])))
+    write_lot(os.path.join(a.out, "emuru.npz"), parts)
+    z = np.load(a.gnhk)
+    write_lot(os.path.join(a.out, "gnhk.npz"), [dict(x=z["x"], w=z["w"], y=z["y"].astype("U18"),
+                                                     image=np.array(["g-" + str(p) for p in z["page"]]))])
 
 
 def train(a, extra):
@@ -244,14 +286,21 @@ def main():
     p.add_argument("--names", help="comma-separated names of the lines to prepare (default: all)")
     p.add_argument("--shards", type=int, default=12)
     p.add_argument("--group", type=int, default=3, help="shards built per pass over the lots (memory)")
+    p.add_argument("--without", help="comma-separated lots left out of every line, the other shares scaled up; the "
+                                     "names of the lines get the suffix -without-LOT")
     p.add_argument("--eval-from", help="comma-separated lots whose held-out strips make D/eval.npz")
+    h = sp.add_parser("haller1")
+    h.add_argument("--cursive", nargs=8, required=True, help="cursive shards c1.npz ... c8.npz, in this order")
+    h.add_argument("--emuru", required=True, help="directory of emuru_train.npz and emuru_c31-33.npz")
+    h.add_argument("--gnhk", required=True, help="filtered GNHK train crops (haller.filter gnhk)")
+    h.add_argument("--out", required=True)
     t = sp.add_parser("train")
     t.add_argument("name")
     t.add_argument("--out", required=True)
     t.add_argument("--val", help="validation strips of real words (measurement, and trigger of the wsd decay)")
     t.add_argument("--eval-processes", type=int, default=8)
     a = ap.parse_args(argv)
-    prepare(a) if a.cmd == "prepare" else train(a, extra)
+    {"prepare": prepare, "haller1": haller1}.get(a.cmd, lambda a: train(a, extra))(a)
 
 
 if __name__ == "__main__":

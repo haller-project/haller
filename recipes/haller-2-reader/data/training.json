@@ -1,0 +1,164 @@
+{
+ "haller-2-reader-base": {
+  "channels": [
+   24,
+   48,
+   96
+  ],
+  "hidden": 192,
+  "space": true,
+  "epochs_cap": 10,
+  "lr": 0.002,
+  "select": "last",
+  "curve": [
+   {
+    "epoch": 1,
+    "simulated": 88.65,
+    "real_validation": 90.21
+   },
+   {
+    "epoch": 2,
+    "simulated": 90.28,
+    "real_validation": 90.56
+   },
+   {
+    "epoch": 3,
+    "simulated": 90.59,
+    "real_validation": 91.61
+   },
+   {
+    "epoch": 4,
+    "simulated": 90.71,
+    "real_validation": 90.91
+   },
+   {
+    "epoch": 5,
+    "simulated": 91.55,
+    "real_validation": 92.42
+   },
+   {
+    "epoch": 6,
+    "simulated": 90.83,
+    "real_validation": 92.54
+   },
+   {
+    "epoch": 7,
+    "simulated": 91.91,
+    "real_validation": 92.31
+   },
+   {
+    "epoch": 8,
+    "simulated": 91.85,
+    "real_validation": 92.77
+   },
+   {
+    "epoch": 9,
+    "simulated": 91.61,
+    "real_validation": 92.66
+   }
+  ],
+  "schedule": {
+   "kind": "wsd",
+   "steps": 78742,
+   "epoch_steps": 9374,
+   "warmup_steps": 4687,
+   "decay_start": 70305,
+   "decay_steps": 8437,
+   "trigger": "plateau of the real validation score",
+   "readings": [
+    {
+     "step": 4687,
+     "greedy_real_validation": 51.72
+    },
+    {
+     "step": 9374,
+     "greedy_real_validation": 58.03
+    },
+    {
+     "step": 14061,
+     "greedy_real_validation": 60.53
+    },
+    {
+     "step": 18748,
+     "greedy_real_validation": 61.93
+    },
+    {
+     "step": 23435,
+     "greedy_real_validation": 61.48
+    },
+    {
+     "step": 28122,
+     "greedy_real_validation": 62.38
+    },
+    {
+     "step": 32809,
+     "greedy_real_validation": 63.27
+    },
+    {
+     "step": 37496,
+     "greedy_real_validation": 63.47
+    },
+    {
+     "step": 42183,
+     "greedy_real_validation": 64.37
+    },
+    {
+     "step": 46870,
+     "greedy_real_validation": 64.48
+    },
+    {
+     "step": 51557,
+     "greedy_real_validation": 64.84
+    },
+    {
+     "step": 56244,
+     "greedy_real_validation": 63.72
+    },
+    {
+     "step": 60931,
+     "greedy_real_validation": 64.34
+    },
+    {
+     "step": 65618,
+     "greedy_real_validation": 64.54
+    },
+    {
+     "step": 70305,
+     "greedy_real_validation": 64.62
+    }
+   ]
+  }
+ },
+ "haller-2-reader": {
+  "channels": [
+   24,
+   48,
+   96
+  ],
+  "hidden": 192,
+  "space": true,
+  "epochs_cap": 2,
+  "lr": 0.0001,
+  "select": "last",
+  "curve": [
+   {
+    "epoch": 1,
+    "simulated": 93.91,
+    "real_validation": 93.24
+   },
+   {
+    "epoch": 2,
+    "simulated": 93.49,
+    "real_validation": 93.01
+   }
+  ],
+  "schedule": {
+   "kind": "onecycle",
+   "max_lr": 0.0001,
+   "pct_start": 0.1,
+   "batch_norm": "frozen (--freeze-bn)",
+   "init": "haller-2-reader-base-float.npz"
+  }
+ },
+ "note": "Training of the published networks on GPUs with 24 GB (two shards of 1.2 M strips). real_validation: share of 3,567 real words of a private validation set read as the right BIP39 word by the int16 network; simulated: simulated evaluation strips. The base reader's decay started at step 70,305; the recipe fixes that step (--decay-at)."
+}

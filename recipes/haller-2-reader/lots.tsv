@@ -1,0 +1,32 @@
+# Synthetic lots of the Haller-2 reader (README.md, section Lots).
+# generate: python -m haller.strips generate LOTS/NAME.npz STRIPS SEED --hand HAND --grammar GRAMMAR
+#   --processes PROCESSES --fonts FONTS --emnist EMNIST [--nist NIST] OPTIONS (range filter included);
+#   checkcode-*: EMNIST and NIST after haller.glyph_filter. NAME-upper: python -m haller.variety upper
+#   LOTS/SOURCE.npz LOTS/NAME-upper.npz. strips_kept: strips of the lot after the range filter.
+# content_sha256: python -m haller.strips digest (arrays x, w, y) of the lots of the published reader.
+name	seed	strips	hand	grammar	options	processes	inputs	strips_kept	content_sha256
+lines-fonts-emnist-1	201	75000	fonts-emnist	multitask	--lower-share 0.25	72	FONTS, EMNIST	75000	4c24e2f9aee1089e50bc70094434fc6478e6b82db880cfcf45f0d13d6b2097dc
+lines-fonts-emnist-2	204	300000	fonts-emnist	multitask	--lower-share 0.25	88	FONTS, EMNIST	300000	ef77366965eadf143598933b6630e44bba665a3d3c954478e6e61ae0513213f7
+lines-nist-1	202	75000	nist	multitask	--lower-share 0.25	72	FONTS, EMNIST, NIST	75000	49232ceba97a0e84ac38d878d436e89e5a756734d9a3cfd003a62b1cb26b78b9
+lines-nist-2	205	150000	nist	multitask	--lower-share 0.25	88	FONTS, EMNIST, NIST	150000	2857b35a56a82a9c819d68840d5ef57d5cc98f913ddc1405b3896d2c598c9535
+lines-nist-3	208	150000	nist	multitask	--lower-share 0.25	88	FONTS, EMNIST, NIST	150000	a57c375d049cb47411ca02fe9c31458ae7d7d88b60a38cb6ea9c63067fb91fcf
+lines-composed-1	203	60000	composed	multitask	--styles upper:0.65,lower:0.25,cursive:0.1	72	FONTS, EMNIST	59999	2eecc4bf5e0be33f4c0257e675a38e158ebd4dd9566fd2888ac4eb64dc8bca76
+lines-composed-2	206	130000	composed	multitask	--styles upper:0.65,lower:0.25,cursive:0.1	118	FONTS, EMNIST	129985	52c48c4bbaa0632f5154de04c864832a1c9a60092acac23db8b72fa4647de72c
+lines-composed-3	207	130000	composed	multitask	--styles upper:0.65,lower:0.25,cursive:0.1	76	FONTS, EMNIST	129995	111094c1409c4bc7518e6e07c567ac51d21689bc8181f552b126829779af7999
+lines-composed-4	209	200000	composed	multitask	--styles upper:0.65,lower:0.25,cursive:0.1	85	FONTS, EMNIST	199997	cbc97dce8b984868623d26da400064d0678653e5b15e92440dc72b1899e48d0b
+lines-composed-5	210	200000	composed	multitask	--styles upper:0.65,lower:0.25,cursive:0.1	120	FONTS, EMNIST	199994	a88f08fce813d3e29643de8d32fdd34654819ab5fdc5e6ae3cc4a049f51196d2
+words-fonts-emnist	231	100000	fonts-emnist	words	--lower-share 0.25	110	FONTS, EMNIST	100000	375ef7222329e8b5bd299f478f9305ca0d5ff4c9da8cd51c5abb1e2362fbddca
+words-fonts-emnist-upper	-	-	fonts-emnist	words	-	-	upper of words-fonts-emnist	63208	5b54bcda5f758a4f85bb81cb4d48d85a2e96ec1545a3c9f2c74863080b76552c
+words-nist	232	100000	nist	words	--lower-share 0.25	70	FONTS, EMNIST, NIST	100000	3f391b4c79135841677eca494b68cab40e25ca64d999ded76617dfe1b244efe3
+words-nist-upper	-	-	nist	words	-	-	upper of words-nist	61688	c0f8832d2ad36506be6b1766e1e65a29cbc976698fa7ff3687c130f284f6c806
+words-composed	233	100000	composed	words	--styles upper:0.65,lower:0.25,cursive:0.1	75	FONTS, EMNIST	100000	1cd05829c4913dc5c1e03be437860cc2e38a2c3fd1b29b472e57632c4318d0e8
+words-composed-upper	-	-	composed	words	-	-	upper of words-composed	49682	088465ebf2d2222432e94fa20676bb9303b5456c9c0b6ca15552bf37a42bd139
+capitals-fonts-emnist	241	130000	fonts-emnist	words	--lower-share 0	88	FONTS, EMNIST	130000	7a465fc93e8c34800fd5dcc0a30f178b593251b651a843bb0260b36dcd9a57dc
+capitals-fonts-emnist-upper	-	-	fonts-emnist	words	-	-	upper of capitals-fonts-emnist	111564	c66676613cfb84df2bcb5dec5034a935b5620128bf10036b214b1a1f976e0c6e
+capitals-nist	242	130000	nist	words	--lower-share 0	88	FONTS, EMNIST, NIST	130000	c93292be03985a7e8a394f324b3e64fad291492da719497c73c2dd936dc04ebd
+capitals-nist-upper	-	-	nist	words	-	-	upper of capitals-nist	111411	cc526f9d46d07cc4305fd89bcae363ed9c3fa30fc3445d9b87855de9a1528bdf
+capitals-composed	243	110000	composed	words	--styles upper:1	88	FONTS, EMNIST	110000	4cd409156d510db7660b9456496c1bca81de90f12daedcf674eabf93b9fe71c4
+capitals-composed-upper	-	-	composed	words	-	-	upper of capitals-composed	55262	1c788f3129f8eef9e96b17553c08ee5907ab2406a3d097e385867d9a8f52deab
+checkcode-fonts-emnist	255	80000	fonts-emnist	code	--lower-share 0.3	120	FONTS, EMNIST after glyph filter	80000	9c689e2e5309b9dff702ed6d7b2a5aa9f341ec08d05d299a29d8900b19a4602b
+checkcode-nist	256	80000	nist	code	--lower-share 0.3	120	FONTS, EMNIST, NIST after glyph filter	80000	343675b4ece7f4cb8f3fd3380bb0587ad8c3f526001950b932305ff0e09aa252
+checkcode-real-capitals	257	60000	real-capitals	code	--excluded-glyphs EXCLUDED.json	120	FONTS, EMNIST, NIST after glyph filter, real capitals (haller.real_capitals build)	60000	c92139c830c2234d2db2add234ea94258909732e75ba41692312fe7fe72360f9

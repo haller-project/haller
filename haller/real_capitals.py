@@ -13,17 +13,20 @@ Characters other than A-Z are left out: the hand only writes check-code lines
 and their capital neighbors. Rare letters (fewer than 60 glyphs over all
 hands: Q, J, K, V, X, Z) are completed by up to 300 NIST SD19 capitals.
 
-Input: a directory of hand files NAME.pkl.gz (pickle of a dict: "isoles" =
-words, each with "letters" = letters, each with "c" (character), "alpha"
-(opacity 0-1 of the cut-out) and "mask" (mask of the letter in it)). These
-photos are not distributed with this repository, so this hand cannot be
-regenerated from public data.
+Input: real-capitals.npz, the isolated letters of the hands, made by
+
+    python -m haller.real_capitals build recipes/haller-2-reader/real-words/real-capitals.jsonl.gz SOURCES/ OUT.npz
+        [--mirror M] [--offline] [--workers K]
+
+from the published list of the words (one line per word: its crop in its source, as in the real-word manifests of
+haller.realwords, its text in capitals and its hand): every word is cut out again (haller.realwords) and split into
+letters by isolate_word, which keeps for each letter its opacity (distance of the grey to the local paper,
+float16) and its mask. Letters are kept in the order of the list: the draws of the strips and the ranks of the
+excluded glyphs depend on it.
 """
-import glob
-import gzip
+
 import json
 import os
-import pickle
 
 import numpy as np
 from PIL import Image
@@ -51,18 +54,17 @@ def _glyph(L):
 class Bank:
     """Isolated capitals {hand: {letter: [opacity 0-1]}}, the NIST complement of the rare letters.
 
+    directory: real-capitals.npz (or the directory that holds it).
     excluded: JSON file {"excluded": [[hand, letter, rank], ...]} of glyphs left out (haller.glyph_filter)."""
 
     def __init__(self, directory, nist_path=None, excluded=None):
         self.hands = {}
-        for f in sorted(glob.glob(os.path.join(directory, "*.pkl.gz"))):
-            d = pickle.load(gzip.open(f))
-            key = os.path.basename(f).split(".")[0]
+        for key, words in read_letters(directory).items():
             g = {}
-            for word in d["isoles"]:
-                if not (len(word["letters"]) >= 2 and all(y["c"].isupper() for y in word["letters"])):
+            for word in words:
+                if not (len(word) >= 2 and all(L["c"].isupper() for L in word)):
                     continue
-                for L in word["letters"]:
+                for L in word:
                     if not ("A" <= L["c"] <= "Z"):
                         continue
                     a = _glyph(L)
@@ -207,3 +209,204 @@ class RealCapitalsHand:
             z = canvas[yi:yi + g.shape[0], xi:xi + g.shape[1]]
             canvas[yi:yi + g.shape[0], xi:xi + g.shape[1]] = np.maximum(z, g[:z.shape[0], :z.shape[1]])
         return Image.fromarray(np.clip((1 - canvas * self.ink) * 255, 0, 255).astype(np.uint8))
+
+
+# ------------------------------------------------------------------ isolation of the letters of a word
+
+CRUMB = 0.04    # columns groups with less than this share of the ink of the line are dropped
+SMALL = 0.15    # a group with less ink than this share of the median group joins its nearest neighbor
+
+
+def ink_map(a: np.ndarray):
+    """(ink 0-1, mask of the strokes, local paper) of a grey crop, as the word normalization computes them at full
+    resolution; horizontal strokes longer than 0.6 times the width of the crop (ruling, underline) are left out of
+    the mask, the bars of T and E are kept."""
+    from .wordstrip import box_mean, remove_long_runs
+    h, w = a.shape
+    paper = box_mean(a, max(4, h // 4))
+    ink = np.clip((paper - a) / np.maximum(0.5 * paper, 1), 0, 1)
+    strongest = np.percentile(ink, 99.5)
+    if strongest < 0.08:
+        return None, None, None
+    threshold = max(0.06, 0.35 * strongest)
+    mask = ink > threshold
+    faint = ink > 0.5 * threshold
+    long_runs = faint & ~remove_long_runs(faint, max(24, int(0.6 * w)))
+    long_runs[1:] |= long_runs[:-1]
+    long_runs[:-1] |= long_runs[1:]
+    mask &= ~long_runs
+    return ink, mask, paper
+
+
+def dilate(m: np.ndarray, r: int) -> np.ndarray:
+    """Binary dilation by a (2r+1) x (2r+1) square."""
+    out = m.copy()
+    h, w = m.shape
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            ys, yd = (slice(dy, h), slice(0, h - dy)) if dy >= 0 else (slice(0, h + dy), slice(-dy, h))
+            xs, xd = (slice(dx, w), slice(0, w - dx)) if dx >= 0 else (slice(0, w + dx), slice(-dx, w))
+            out[yd, xd] |= m[ys, xs]
+    return out
+
+
+def isolate_word(crop: Image.Image, text: str):
+    """Letters of a word written with detached letters: [dict(c, alpha float16, mask)] or None. The inked columns
+    of the main text line form groups (crumbs dropped, small pieces joined to their nearest neighbor); the word is
+    kept when there are as many groups as letters. alpha: paper minus grey in the mask of the letter dilated by
+    2 px (pale and thin strokes kept whole)."""
+    from .wordstrip import remove_long_runs, text_rows
+    a = np.asarray(crop.convert("L"), np.float32)
+    ink, mask, paper = ink_map(a)
+    if ink is None:
+        return None
+    rows = text_rows(mask)
+    if rows is None:
+        return None
+    y0, y1 = rows
+    H = y1 - y0
+    if H < 8:
+        return None
+    # vertical box edges: columns inked without a break over more than 1.4 H around the line
+    ya, yb = max(0, y0 - int(0.5 * H)), min(a.shape[0], y1 + int(0.5 * H))
+    if yb - ya > 1.4 * H:
+        mask[ya:yb] = remove_long_runs(np.ascontiguousarray(mask[ya:yb].T), int(1.4 * H)).T
+    m = mask[y0:y1]
+    col = m.sum(0)
+    xs = np.nonzero(col)[0]
+    if len(xs) == 0:
+        return None
+    groups = [list(g) for g in np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)]
+    total = col.sum()
+    groups = [g for g in groups if col[g].sum() >= CRUMB * total]
+    changed = True
+    while changed and len(groups) > 1:
+        changed = False
+        inks = [col[g].sum() for g in groups]
+        med = float(np.median(inks))
+        for i, g in enumerate(groups):
+            if inks[i] < SMALL * med:
+                dl = g[0] - groups[i - 1][-1] if i > 0 else 1e9
+                dr = groups[i + 1][0] - g[-1] if i + 1 < len(groups) else 1e9
+                j = i - 1 if dl <= dr else i + 1
+                if min(dl, dr) <= 0.25 * H:
+                    lo, hi = sorted((i, j))
+                    groups[lo:hi + 1] = [groups[lo] + groups[hi]]
+                    changed = True
+                    break
+    if len(groups) != len(text):
+        return None
+    letters = []
+    for g, c in zip(groups, text):
+        c0, c1 = g[0], g[-1] + 1
+        r = np.nonzero(m[:, c0:c1].sum(1))[0]
+        r0, r1 = max(0, y0 + r[0] - 2), min(a.shape[0], y0 + r[-1] + 1 + 2)
+        g0, g1 = max(0, c0 - 2), min(a.shape[1], c1 + 2)
+        own = np.zeros((r1 - r0, g1 - g0), bool)
+        own[:, c0 - g0:c1 - g0] = mask[r0:r1, c0:c1]
+        alpha = np.where(dilate(own, 2), np.maximum(paper[r0:r1, g0:g1] - a[r0:r1, g0:g1], 0), 0)
+        letters.append(dict(c=c, alpha=alpha.astype(np.float32).astype(np.float16), mask=own))
+    return letters
+
+
+# ------------------------------------------------------------------ file of the isolated letters
+
+def write_letters(path: str, hands: dict):
+    """hands: {hand: [[letter dict, ...] per word]} -> npz: per letter hand, word (rank in the hand), char, shape
+    and offset into the flat arrays alpha (float16) and mask (bool)."""
+    hand, word, char, hh, ww, off, alphas, masks = [], [], [], [], [], [], [], []
+    n = 0
+    for k in sorted(hands):
+        for j, letters in enumerate(hands[k]):
+            for L in letters:
+                hand.append(k); word.append(j); char.append(L["c"])
+                hh.append(L["alpha"].shape[0]); ww.append(L["alpha"].shape[1]); off.append(n)
+                n += L["alpha"].size
+                alphas.append(np.asarray(L["alpha"], np.float16).ravel()); masks.append(L["mask"].ravel())
+    np.savez_compressed(path, hand=np.array(hand), word=np.array(word, np.int32), char=np.array(char),
+                        height=np.array(hh, np.int32), width=np.array(ww, np.int32), offset=np.array(off, np.int64),
+                        alpha=np.concatenate(alphas) if alphas else np.zeros(0, np.float16),
+                        mask=np.concatenate(masks) if masks else np.zeros(0, bool))
+
+
+def read_letters(path: str) -> dict:
+    """{hand: [[dict(c, alpha, mask) per letter] per word]} of a file of write_letters (or of the
+    real-capitals.npz of a directory)."""
+    if os.path.isdir(path):
+        path = os.path.join(path, "real-capitals.npz")
+    z = np.load(path)
+    alpha, mask = z["alpha"], z["mask"]
+    out = {}
+    for k, j, c, h, w, o in zip(z["hand"], z["word"], z["char"], z["height"], z["width"], z["offset"]):
+        words = out.setdefault(str(k), [])
+        while len(words) <= j:
+            words.append([])
+        words[j].append(dict(c=str(c), alpha=alpha[o:o + h * w].reshape(h, w), mask=mask[o:o + h * w].reshape(h, w)))
+    return out
+
+
+# ------------------------------------------------------------------ build
+
+def _isolate(item):
+    from . import realwords as RW
+    k, line = item
+    try:
+        image = RW._WORKER["files"][line.get("source", "openverse")].open(line.get("archive"), line["file"])
+        crop = RW.make_crop(image, line["crop"])
+    except Exception as e:  # noqa: BLE001
+        return k, None, f"{line['file']}: {e!r}"
+    letters = isolate_word(crop, line["text"])
+    return k, letters, None if letters else f"{line['file']}: {line['text']} not isolated"
+
+
+def build(manifest: str, directory: str, out: str, mirror=None, offline=False, workers=1):
+    """Letters of the words of the manifest (real-capitals.jsonl.gz), from the sources fetched into directory."""
+    from multiprocessing import Pool
+    from . import realwords as RW
+    lines = list(RW.read_jsonl(manifest))
+    sources = RW.load_sources()
+    needed = {}
+    for l in lines:
+        needed.setdefault(l.get("source", "openverse"), set()).add(l.get("archive") or l["file"])
+    specs = {s: sources[s] for s in needed}
+    for s, names in needed.items():
+        RW.fetch_source(s, directory, mirror, offline, names=names)
+    items = list(enumerate(lines))
+    if workers > 1:
+        with Pool(workers, RW._init, (directory, specs)) as p:
+            results = list(p.imap(_isolate, items, chunksize=16))
+    else:
+        RW._init(directory, specs)
+        results = [_isolate(it) for it in items]
+    hands, failed = {}, []
+    for (k, letters, err), line in zip(results, lines):
+        if letters is None:
+            failed.append(err)
+            letters = []
+        hands.setdefault(line["hand"], []).append(letters)
+    write_letters(out, hands)
+    print(f"{len(lines) - len(failed)} words of {len(lines)} isolated, "
+          f"{sum(len(w) for v in hands.values() for w in v)} letters", flush=True)
+    for e in failed[:20]:
+        print("  ", e)
+    return len(failed)
+
+
+def main():
+    import argparse
+    import sys
+    from .sources import add_mirror_argument
+    p = argparse.ArgumentParser(description="isolated real capitals of the real-capitals hand")
+    sp = p.add_subparsers(dest="cmd", required=True)
+    b = sp.add_parser("build")
+    b.add_argument("manifest")
+    b.add_argument("directory")
+    b.add_argument("out")
+    b.add_argument("--workers", type=int, default=1)
+    add_mirror_argument(b)
+    a = p.parse_args()
+    sys.exit(1 if build(a.manifest, a.directory, a.out, a.mirror, a.offline, a.workers) else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,115 @@
+{
+ "csafe": {
+  "title": "CSAFE Handwriting Database",
+  "version": "figshare-10062203-v2",
+  "license": "CC BY 4.0",
+  "page": "https://doi.org/10.25380/iastate.10062203.v2",
+  "files": [
+   {
+    "name": "Session 1.zip",
+    "url": "https://ndownloader.figshare.com/files/65793390",
+    "sha256": "985f9eb08bfcccd891739a6485df07df6870cfd7c7b4e3d51f7c6964a96cdd07"
+   },
+   {
+    "name": "Session 2.zip",
+    "url": "https://ndownloader.figshare.com/files/65793408",
+    "sha256": "98dea4d844606c45bc7cf5d0b130f14310507b9b9277d61f580cc91b036ae21c"
+   },
+   {
+    "name": "Session 3.zip",
+    "url": "https://ndownloader.figshare.com/files/65793426",
+    "sha256": "29feb53d5141be347d55b2d7b5782c9d1ef9a61f284230c8f7668bbd983bcefc"
+   }
+  ]
+ },
+ "scads-german": {
+  "title": "ScaDS.AI German Line- and Word-Level Handwriting Dataset",
+  "version": "zenodo-18301532",
+  "license": "CC BY 4.0",
+  "page": "https://doi.org/10.5281/zenodo.18301532",
+  "files": [
+   {
+    "name": "scadsai_german_handwriting_line_word_level_v01.tar.gz",
+    "url": "https://zenodo.org/api/records/18301532/files/scadsai_german_handwriting_line_word_level_v01.tar.gz/content",
+    "sha256": "557d0bf7d67f3f07f8c4e70b8d7251c4c08f39c45d858d52d4908467f92e5684"
+   }
+  ]
+ },
+ "wielkopolska": {
+  "title": "Forensic Handwriting Examination Reference Dataset (Greater Poland, N=300)",
+  "version": "zenodo-23070551",
+  "license": "CC BY 4.0",
+  "page": "https://doi.org/10.5281/zenodo.23070551",
+  "files": [
+   {
+    "name": "scans_ID001-ID100.zip",
+    "url": "https://zenodo.org/api/records/23070551/files/scans_ID001-ID100.zip/content",
+    "sha256": "10b948b43f1f7729543b778f613aa244cb56e882f0e38e4e0a42747209cc3a9f"
+   },
+   {
+    "name": "scans_ID101-ID200.zip",
+    "url": "https://zenodo.org/api/records/23070551/files/scans_ID101-ID200.zip/content",
+    "sha256": "9e1db7493ad40f219a20f6c334acb447d225b10ee2b859d83b6bd14587b5c064"
+   },
+   {
+    "name": "scans_ID201-ID300.zip",
+    "url": "https://zenodo.org/api/records/23070551/files/scans_ID201-ID300.zip/content",
+    "sha256": "8496c187774bc0229320a59838a61ba1b48522759763fe28a64409c61a1d8854"
+   }
+  ]
+ },
+ "kaggle-hwr": {
+  "title": "Handwriting Recognition (Kaggle dataset by landlord)",
+  "version": "v1",
+  "license": "CC0 1.0 (as displayed on the dataset page; origin of the forms not documented)",
+  "page": "https://www.kaggle.com/datasets/landlord/handwriting-recognition",
+  "files": [
+   {
+    "name": "handwriting-recognition.zip",
+    "url": "https://www.kaggle.com/api/v1/datasets/download/landlord/handwriting-recognition",
+    "sha256": "e775cb04116be0c669121ae0f7b2141489abe25902d2bc10c62e501ca69e4659"
+   }
+  ],
+  "label_files": [
+   "written_name_train_v2.csv",
+   "written_name_validation_v2.csv",
+   "written_name_test_v2.csv"
+  ]
+ },
+ "banq": {
+  "title": "Copiste d'un jour (BAnQ)",
+  "version": "a3636d2e151b4312973cfb88438a0c4ccd1eb523",
+  "license": "CC BY 4.0",
+  "page": "https://github.com/banq-dcn/Copiste-d-un-jour",
+  "url_template": "https://raw.githubusercontent.com/banq-dcn/Copiste-d-un-jour/a3636d2e151b4312973cfb88438a0c4ccd1eb523/{path}",
+  "file_list": "banq-files.jsonl.gz"
+ },
+ "cremma": {
+  "title": "CREMMA-Wikipedia (HTR-United)",
+  "version": "93dcb48ad724b1d021aa02c35fc19dfc139bdc8d",
+  "license": "CC BY 4.0",
+  "page": "https://github.com/HTR-United/cremma-wikipedia",
+  "url_template": "https://raw.githubusercontent.com/HTR-United/cremma-wikipedia/93dcb48ad724b1d021aa02c35fc19dfc139bdc8d/{path}",
+  "file_list": "cremma-files.jsonl.gz"
+ },
+ "ewcce": {
+  "title": "EWCCE-DATA: English Writing Corpus Collection and Evaluation",
+  "version": "mendeley-cd874w6g5k-v1",
+  "license": "CC BY 4.0",
+  "page": "https://doi.org/10.17632/cd874w6g5k.1",
+  "files": [
+   {
+    "name": "EWCCE-DATA.zip",
+    "url": "https://data.mendeley.com/public-files/datasets/cd874w6g5k/files/8362aa30-3f3c-4cda-bc0b-e885adbb0e9f/file_downloaded",
+    "sha256": "60bf639d2afeb3620ab252bb1000642547d66e1be373287414461a00f650aba7"
+   }
+  ]
+ },
+ "openverse": {
+  "title": "Photos found through Openverse (Flickr, Wikimedia Commons)",
+  "version": "2026-12-14",
+  "license": "per photo: CC0, CC BY, Public Domain Mark (openverse-files.jsonl.gz)",
+  "page": "https://openverse.org",
+  "file_list": "openverse-files.jsonl.gz"
+ }
+}

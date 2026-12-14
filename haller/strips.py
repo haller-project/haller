@@ -9,7 +9,7 @@ lot to another:
   fonts-emnist   the hands of Haller-1: handwriting fonts (65 %) or EMNIST letters (35 %)
   nist           letters of one NIST SD19 writer per word (haller.nist)
   composed       handwriting fonts composed letter by letter and re-traced with a pen (haller.composed)
-  real-capitals  capitals isolated from photos of real handwriting (haller.real_capitals; inputs not published)
+  real-capitals  capitals isolated from real handwritten words (haller.real_capitals build)
 
 Grammars (haller.synth): multitask (a word alone, a word after its line
 number, or a fingerprint), words (words alone), code (lines of the Word
@@ -203,7 +203,7 @@ def main():
     g.add_argument("--nist", help="nist.npz of haller.nist (hands nist and real-capitals)")
     g.add_argument("--lower-share", type=float, default=0.35, help="share of the texts written in lowercase")
     g.add_argument("--styles", help="composed hand: shares of the styles upper, lower, cursive")
-    g.add_argument("--real-capitals", help="directory of the hand files of haller.real_capitals")
+    g.add_argument("--real-capitals", help="real-capitals.npz of haller.real_capitals build (or its directory)")
     g.add_argument("--excluded-glyphs", help="glyphs left out of the real capitals (haller.glyph_filter)")
     g.add_argument("--no-filter", action="store_true", help="keep the strips out of their plausible ranges")
     d = sp.add_parser("digest")

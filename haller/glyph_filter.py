@@ -14,7 +14,7 @@ P_LEGIBLE (illegible). Digits and punctuation are kept.
 
     python -m haller.glyph_filter emnist READER.npz EMNIST.npz OUT.npz [--processes N]
     python -m haller.glyph_filter nist READER.npz nist.npz OUT.npz [--processes N]
-    python -m haller.glyph_filter real-capitals READER.npz HANDS_DIR OUT.json [--processes N]
+    python -m haller.glyph_filter real-capitals READER.npz REAL_CAPITALS.npz OUT.json [--processes N]
 
 emnist, nist: a file of the same format without the letters left out, and
 OUT.npz.filter.json (counts per letter); real-capitals: the list of the glyphs
