@@ -97,7 +97,7 @@ def line_prefix(rng: np.random.Generator) -> str:
 # ---------------------------------------------------------------------------
 # One line of a seed backup as a multitask reader sees it: a word alone, a word after its line number, or a master
 # key fingerprint. Labels keep one space wherever the text has one or more (class SPACE_CLASS of haller.model);
-# punctuation is not a class and reads as a blank. Shares ( in the SeedSigner project):
+# punctuation is not a class and reads as a blank. Shares, measured on real backups:
 # 66 % of the real word strips hold their line number; the training mix adds 28 % of strips of words
 # alone (real GNHK words, cursive, Emuru), so that 75 % of numbered lines here give about 63 % of numbered words in
 # the mix. One fingerprint line per page at most, but 16 symbols without a dictionary: 20 % here, 14 % of the mix.

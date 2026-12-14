@@ -1,0 +1,8 @@
+# Versions of the generation of the synthetic lots of the Haller-2 reader (python -m haller.strips): the lots
+# were generated with Python 3.14.0 and these versions (FreeType 2.14.3 of the Pillow wheel). Other versions of
+# numpy, scipy or Pillow change samples.
+numpy==2.5.5
+scipy==1.18.1
+scikit-image==0.26.0
+pillow==13.0.0
+embit==0.8.0

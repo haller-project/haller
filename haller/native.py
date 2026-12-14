@@ -9,9 +9,12 @@ SeedSigner's sources must be importable (PYTHONPATH=SEEDSIGNER/src). The
 library is built there, by SeedSigner's own Makefile, when it is missing or
 older than its sources.
 """
+import hashlib
 import io
+import json
 import os
 import subprocess
+import tempfile
 
 import numpy as np
 from seedsigner.helpers.handwriting import native
@@ -38,6 +41,20 @@ def word_model(weights) -> WordModel:
     if isinstance(weights, dict):
         buffer = io.BytesIO()
         np.savez(buffer, **weights)
-        buffer.seek(0)
-        weights = buffer
-    return WordModel(weights)
+        weights = buffer.getvalue()
+    elif not hasattr(native, "read_weights"):
+        return WordModel(weights)
+    else:
+        with open(weights, "rb") as f:
+            weights = f.read()
+    if not hasattr(native, "read_weights"):
+        return WordModel(io.BytesIO(weights))
+    # SeedSigner versions that check every weight file against a manifest of SHA-256 in its directory: the
+    # weights are written with such a manifest in a temporary directory
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "weights.npz")
+        with open(path, "wb") as f:
+            f.write(weights)
+        with open(os.path.join(directory, native.WEIGHTS_MANIFEST), "w") as f:
+            json.dump({"weights": {"weights.npz": hashlib.sha256(weights).hexdigest()}}, f)
+        return WordModel(path)

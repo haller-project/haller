@@ -31,6 +31,10 @@ stable phase), or when the file --decay-file exists. The decay is linear to 0
 over --decay-frac times the steps already done; the run ends with it and the
 weights of its last step are written. The trigger and every VAL score are
 written to OUT.json (field "wsd").
+
+--decay-at STEP fixes the start of the decay at that step instead: the schedule
+no longer depends on VAL (which is then optional and only measured), so that a
+run with another validation set, or none, follows the same learning rates.
 """
 import argparse
 import json
@@ -108,10 +112,11 @@ class ShardFeeder:
 
     def _load(self, k):
         x, w, t, n = cached_shard(self.paths[self.order[k]])
-        xs = torch.from_numpy(np.ascontiguousarray(x))
         pin = self.device != "cpu"
-        if pin:
-            xs = xs.pin_memory()
+        # the ink maps are read once, straight into page-locked memory when copying to a GPU (one copy of the
+        # shard in host memory instead of two)
+        xs = torch.empty(x.shape, dtype=torch.uint8, pin_memory=pin)
+        xs.numpy()[...] = x
         self.next = tuple(a.to(self.device, non_blocking=pin)
                           for a in (xs, torch.from_numpy(w), torch.from_numpy(t), torch.from_numpy(n)))
 
@@ -219,6 +224,9 @@ def main():
     p.add_argument("--decay-frac", type=float, default=0.12,
                    help="wsd: length of the decay, as a share of the steps done when it starts")
     p.add_argument("--decay-file", help="wsd: the decay starts at the next reading of VAL once this file exists")
+    p.add_argument("--decay-at", type=int,
+                   help="wsd: the decay starts at this step, whatever VAL reads (VAL optional); the run ends "
+                        "--decay-frac x STEP steps later")
     p.add_argument("--deterministic", action="store_true",
                    help="bit-identical runs on the same hardware and software: deterministic GPU kernels, "
                         "CTC loss computed on the CPU (about 10 %% slower)")
@@ -227,8 +235,10 @@ def main():
     if not 1 <= last_epoch <= a.epochs:
         p.error("--stop-after must be between 1 and --epochs")
     wsd = a.schedule == "wsd"
-    if wsd and (not a.val or a.stop_after is not None or a.select != "last"):
-        p.error("--schedule wsd needs --val, --select last and no --stop-after")
+    if wsd and ((not a.val and a.decay_at is None) or a.stop_after is not None or a.select != "last"):
+        p.error("--schedule wsd needs --val (or --decay-at), --select last and no --stop-after")
+    if a.decay_at is not None and not wsd:
+        p.error("--decay-at needs --schedule wsd")
 
     if a.deterministic:
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when cuBLAS is first used
@@ -394,7 +404,13 @@ def main():
                 n_batches += 1
                 step += 1
                 if wsd:
-                    if plan["start"] is None and (step % plan["every"] == 0 or step >= plan["cap"]):
+                    if a.decay_at is not None:
+                        if a.val and step % plan["every"] == 0 and plan["start"] is None:
+                            read_val(step)
+                        if step == a.decay_at:
+                            plan.update(start=step, length=max(1, round(a.decay_frac * step)), reason="step")
+                            print(f"wsd step {step} decay from {step} over {plan['length']} steps (step)", flush=True)
+                    elif plan["start"] is None and (step % plan["every"] == 0 or step >= plan["cap"]):
                         read_val(step)
                     if plan["start"] is not None and step >= plan["start"] + plan["length"]:
                         done = True
@@ -426,7 +442,7 @@ def main():
         info["wsd"] = dict(steps=step, epochs=round(step / epoch_steps, 3), epoch_steps=epoch_steps,
                            decay_start=plan["start"], decay_steps=plan["length"], reason=plan["reason"],
                            warmup_steps=plan["warmup"], eval_every_steps=plan["every"], min_gain=a.min_gain,
-                           patience=a.patience, min_epochs=a.min_epochs, cap_epochs=a.epochs,
+                           patience=a.patience, min_epochs=a.min_epochs, cap_epochs=a.epochs, decay_at=a.decay_at,
                            decay_frac=a.decay_frac, readings=plan["readings"])
         json.dump(info, open(a.out.replace(".npz", ".json"), "w"), indent=1)
 
