@@ -72,7 +72,8 @@ photos stay private; their manifest is `test-manifest.json`.
   scratch, it reads 93.63 % of 1,872 words cut from private tuning photos,
   against 93.49 % for the published reader (paired difference +0.14 point,
   95 % interval −0.55 to +0.85).
-- Detector: `recipes/haller-2-detector`. Rebuilt from scratch: TBD.
+- Detector: `recipes/haller-2-detector`. Rebuilt from scratch: in progress
+  (teachers done, student being trained again); results follow in the repository.
 - The float weights of both networks, published in the recipes, quantize to
   the published files bit for bit.
 

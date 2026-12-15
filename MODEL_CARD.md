@@ -297,9 +297,10 @@ Each network has a recipe that starts from the official sources:
     the 89 files shared with the Haller-1 test set and 8 volunteer photos;
     147 tuning photos; 1,718 simulated pages): 1,415 seeds exact against
     1,417, 0 wrong verified on both.
-- **Detector, rebuilt from scratch with the recipe:** TBD (reproduction in
-  progress; it trains without the 15 unpublished photos of blank paper and 16
-  card variants).
+- **Detector, rebuilt from scratch with the recipe:** in progress. The six
+  teachers and the ensemble targets are rebuilt; the student is being trained
+  again. It trains without the 15 unpublished photos of blank paper and 16 card
+  variants. Its results will be added here when the run ends.
 
 ## Versioning
 

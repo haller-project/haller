@@ -41,6 +41,6 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is required"
 echo "publish: pushing tag $VERSION ($COMMIT) to origin"
 git push origin "refs/tags/$VERSION:refs/tags/$VERSION"
 echo "publish: creating the release $TITLE on $REPO"
-gh release create "$VERSION" --repo "$REPO" --verify-tag --title "$TITLE" \
+gh release create "$VERSION" --repo "$REPO" --verify-tag --title "$TITLE" ${HALLER_PRERELEASE:+--prerelease} \
     --notes-file "$DIR/NOTES.md" "$DIR"/*
 echo "publish: done; check the release page and the digests of the downloaded files"

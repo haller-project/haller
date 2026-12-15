@@ -231,7 +231,9 @@ measure reads cropped words; section 5 counts the words of whole scans.
 
 **Detector** (recipe [`recipes/haller-2-detector`](../../recipes/haller-2-detector/README.md),
 six teachers and the student from scratch, without the 15 unpublished photos
-of blank paper and 16 card variants): TBD.
+of blank paper and 16 card variants): in progress. The six teachers and the
+ensemble targets are rebuilt; the student is being trained again. Results will
+be added here when the run ends.
 
 **Exact steps.** The published float weights of both networks
 (`recipes/haller-2-reader/data`, `recipes/haller-2-detector/data`) quantize
