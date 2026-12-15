@@ -237,7 +237,7 @@ SeedSigner is built on first use), an NVIDIA GPU for training. The training
 and quantization of Haller-1 used the versions pinned in `requirements-lock.txt`;
 its data were generated with the versions given in
 [`recipes/haller-1`](recipes/haller-1/README.md),
-[`recipes/haller-1-detector`](recipes/haller-1-detector/README.md) and
+[`recipes/haller-1-detector`](https://github.com/haller-project/haller/tree/haller-1/recipes/haller-1-detector) (kept at tag `haller-1`) and
 [`recipes/haller-1-fingerprint`](recipes/haller-1-fingerprint/README.md),
 which are not the same for every model.
 
@@ -305,7 +305,7 @@ that cannot be regenerated and the content digests of every file.
   `recipes/haller-1/data/haller-1-capitals-float.npz` and
   `haller-1-lowercase-float.npz`, and those of the detector and of the
   fingerprint expert from theirs
-  ([`recipes/haller-1-detector`](recipes/haller-1-detector/README.md),
+  ([`recipes/haller-1-detector`](https://github.com/haller-project/haller/tree/haller-1/recipes/haller-1-detector), at tag `haller-1`,
   [`recipes/haller-1-fingerprint`](recipes/haller-1-fingerprint/README.md)).
 - **Training** of Haller-1 is not bit-reproducible: it used
   `torch.backends.cudnn.benchmark` and the CUDA CTC loss, so two runs with the
@@ -407,8 +407,8 @@ pages of the shipped detector were written by a generator and a compositor
 page by page by a variety audit and kept frozen in the recipe, and by
 `haller.detector_gnhk` (GNHK pages with their word boxes); `haller.detector_pages` writes simulated
 pages of the earlier 8-map detector (9 target channels, still read by the
-training). The exact recipe of the detector of Haller-1 is
-[`recipes/haller-1-detector/README.md`](recipes/haller-1-detector/README.md).
+training). The Haller-1 detector recipe is kept at tag `haller-1`:
+[`recipes/haller-1-detector/README.md`](https://github.com/haller-project/haller/tree/haller-1/recipes/haller-1-detector/README.md).
 
 ### Inference: SeedSigner's C library
 

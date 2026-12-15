@@ -23,7 +23,7 @@ carries the files that are not in the git history.
 | `haller-N-*.npz`, `haller-N.bin` | the weights, byte for byte those embedded in SeedSigner (from Haller-2, the fork reads the packed `haller-N.bin`); listed in `releases/VERSION/weights.sha256` |
 | `SHA256SUMS` | SHA-256 of every release file |
 | `MODEL_CARD.md` | `MODEL_CARD.md` at the tagged commit |
-| `RECIPE.md` | `releases/VERSION/RECIPE.md` if present, else `recipes/haller-N/README.md` (Haller-1); from Haller-2 each network has its recipe `recipes/haller-N-*/README.md`, read in the repository at the tag and not attached |
+| `RECIPE.md` | `releases/VERSION/RECIPE.md` if present, else `recipes/haller-N/README.md` (Haller-1); from Haller-2 each network has its recipe `recipes/haller-N-*/README.md`, read in the repository at the tag and not attached; the Haller-1 detector recipe is kept at tag `haller-1` only |
 | `EVALUATION.md` | `releases/VERSION/EVALUATION.md` |
 | `NOTES.md` | `releases/VERSION/NOTES.md`, also the text of the GitHub release |
 | `LICENSE`, `NOTICE.md` | license and third-party notices; `NOTICE.md` accompanies the weights |

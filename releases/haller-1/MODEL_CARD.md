@@ -14,7 +14,7 @@ SeedSigner's C library.
 | Release date | weights frozen on 2026-11-21, engine measured on 2026-11-22; published with the tag |
 | Status | proof of concept; not proposed upstream to SeedSigner |
 | License of the weights | MIT, with the notices of [`NOTICE.md`](../../NOTICE.md) |
-| Recipe | [`recipes/haller-1`](../../recipes/haller-1/README.md) (word experts), [`recipes/haller-1-detector`](../../recipes/haller-1-detector/README.md), [`recipes/haller-1-fingerprint`](../../recipes/haller-1-fingerprint/README.md) |
+| Recipe | [`recipes/haller-1`](../../recipes/haller-1/README.md) (word experts), [`recipes/haller-1-detector`](https://github.com/haller-project/haller/tree/haller-1/recipes/haller-1-detector/README.md) (at tag `haller-1`), [`recipes/haller-1-fingerprint`](../../recipes/haller-1-fingerprint/README.md) |
 | Contact | issues of this repository |
 
 ## Components
@@ -229,7 +229,8 @@ models; training on a GPU gives models of the same level, not the same bits.
 The simulated evaluation strips, derived from EMNIST, are not stored: they
 are regenerated identically from the official EMNIST archive
 (`recipes/haller-1/evalsim/regenerate.sh`).
-The detector recipe, [`recipes/haller-1-detector/README.md`](../../recipes/haller-1-detector/README.md),
+The detector recipe, [`recipes/haller-1-detector/README.md`](https://github.com/haller-project/haller/tree/haller-1/recipes/haller-1-detector/README.md)
+(at tag `haller-1`),
 gives the frozen code of its 138 training and validation shards, the variety
 audit of each of them, their content digests and the manifest of the photos
 they were composed on, and gives the shipped detector byte for byte from its

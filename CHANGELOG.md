@@ -12,6 +12,9 @@ the evaluation report (see `RELEASING.md`).
 
 Second release: two networks instead of four, weights frozen on 2026-12-03.
 
+- `recipes/haller-1-detector` is no longer in the tree: the Haller-1 detector
+  recipe is kept at tag `haller-1`.
+
 - Word detector (`haller-2-detector.npz`, 452,731 parameters, 11 output
   maps): the U-Net of Haller-1 about √2 times wider. Its output channels are
   reassigned: besides words, line numbers and cards, it finds the fingerprint
