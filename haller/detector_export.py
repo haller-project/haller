@@ -4,7 +4,15 @@ Detector weights and reference vectors for SeedSigner
 haller-1-detector-vectors.json), checked by its tests
 (tests/test_handwriting_vectors.py).
 
-    python -m haller.detector_export QUANTIZED.npz OUT_DIR [--name haller-1-detector]
+    python -m haller.detector_export QUANTIZED.npz OUT_DIR [--name haller-1-detector] [--weights-only]
+
+--weights-only writes the weights file alone, without the vectors and without
+the check of the C maps against the numpy reference. The vectors need
+SeedSigner's handwriting C library of the Haller-1 release
+(seedsigner.helpers.handwriting on the Python path). For Haller-2, use
+--name haller-2-detector --weights-only: the SeedSigner fork packs the weights
+(python -m seedsigner.helpers.haller.bench pack) and checks them with its own
+tests.
 
 The weights file holds the arrays read by the C library (layout of
 haller.detector.quantize, without the calibration and layer description).
@@ -25,7 +33,6 @@ import zlib
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import native as haller_native
 from .detector import integer_forward
 
 # Largest difference allowed between the maps of the C library (float32
@@ -79,14 +86,21 @@ def main():
     a.add_argument("quantized")
     a.add_argument("out_dir")
     a.add_argument("--name", default="haller-1-detector")
+    a.add_argument("--weights-only", action="store_true",
+                   help="write the weights file only (no reference vectors, no check of the C maps)")
     a = a.parse_args()
     d = np.load(a.quantized)
+    os.makedirs(a.out_dir, exist_ok=True)
     q = {k: d[k] for k in d.files}
     weights = {k: v for k, v in q.items() if k not in ("amax", "layers")}
     path = os.path.join(a.out_dir, a.name + ".npz")
     np.savez(path, **weights)
     with open(path, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
+    if a.weights_only:
+        print(path, sha)
+        return
+    from . import native as haller_native   # Haller-1 C library of the fork, needed for the vectors only
     lib = haller_native.load()
     vectors = {"weights": a.name + ".npz", "weights_sha256": sha, "images": []}
     for label, image in test_images():

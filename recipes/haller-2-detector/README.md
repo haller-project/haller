@@ -277,7 +277,7 @@ measures r = 0.015585, factor **0.957**; the engine applies it from the field
 ## Step 8: export
 
 ```bash
-python -m haller.detector_export $R/student_q.npz $R/export --name haller-2-detector
+python -m haller.detector_export $R/student_q.npz $R/export --name haller-2-detector --weights-only
 ```
 
 The weights file (`haller-2-detector.npz`) holds the arrays read by the C
@@ -286,6 +286,9 @@ library. Exported from the published quantized model, it has the SHA-256
 SeedSigner fork packs it with the reader into `haller-2.bin`
 (`python -m seedsigner.helpers.haller.bench pack`), and its manifest
 `haller-weights.json` gives the channel layout and the height factor.
+Without `--weights-only`, the tool also writes reference vectors, which need
+the Haller-1 C library of the fork (`seedsigner.helpers.handwriting`); the
+fork tests the Haller-2 weights itself.
 
 ## Reproducibility
 
