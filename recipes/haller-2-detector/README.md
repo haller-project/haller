@@ -286,9 +286,11 @@ library. Exported from the published quantized model, it has the SHA-256
 SeedSigner fork packs it with the reader into `haller-2.bin`
 (`python -m seedsigner.helpers.haller.bench pack`), and its manifest
 `haller-weights.json` gives the channel layout and the height factor.
-Without `--weights-only`, the tool also writes reference vectors, which need
-the Haller-1 C library of the fork (`seedsigner.helpers.handwriting`); the
-fork tests the Haller-2 weights itself.
+Without `--weights-only`, the tool also writes reference vectors and checks
+the C maps against the numpy reference; this needs SeedSigner's handwriting C
+library of the Haller-1 release (`seedsigner.helpers.handwriting` on the
+Python path). For Haller-2, the SeedSigner fork checks the packed weights with
+its own tests.
 
 ## Reproducibility
 
@@ -306,6 +308,23 @@ from the same recipe reach word precision 0.888-0.893 and recall 0.904-0.906.
 The published student: word 0.8894 / 0.9042, number 0.9055 / 0.9075,
 fingerprint F1 0.6033, WCC F1 0.2753, outside text F1 0.6789,
 crossed-out F1 0.7398.
+
+A rebuild from scratch with this recipe (one RTX 3060, without the
+unpublished photos) gave teachers with word precision 0.867-0.891 and recall
+0.897-0.905; one of them had a weak WCC channel (F1 0.07); all six were kept,
+since the original run keeps every teacher without selection. Its student reached word 0.8886 / 0.9036,
+fingerprint F1 0.583, WCC F1 0.265, and a height factor of 1.087. With the
+published reader and engine, it read the exact seed on 1,357 of 1,963 pages
+against 1,418 for the published detector, with no wrong verified result
+(`releases/haller-2/EVALUATION.md` § 9). The three students of the original
+run read 1,356 to 1,418 of these pages exactly; expect a rebuild in that
+range, with weights that differ from the published ones.
+
+The student training reads the ensemble maps (about 80 GB) once per epoch,
+about 27 minutes per epoch on an RTX 3060 reading from a hard disk. If the
+disk is shared, keep these maps out of the file cache (for instance a ZFS
+dataset with `primarycache=metadata`) so that they do not evict the cached
+data of other programs.
 
 ## Licenses
 

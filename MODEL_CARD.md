@@ -297,10 +297,22 @@ Each network has a recipe that starts from the official sources:
     the 89 files shared with the Haller-1 test set and 8 volunteer photos;
     147 tuning photos; 1,718 simulated pages): 1,415 seeds exact against
     1,417, 0 wrong verified on both.
-- **Detector, rebuilt from scratch with the recipe:** in progress. The six
-  teachers and the ensemble targets are rebuilt; the student is being trained
-  again. It trains without the 15 unpublished photos of blank paper and 16 card
-  variants. Its results will be added here when the run ends.
+- **Detector, rebuilt from scratch with the recipe** (one RTX 3060; six
+  teachers, ensemble targets and the student, without the 15 unpublished
+  photos of blank paper and 16 card variants):
+  - simulated validation pages: word precision / recall 0.8886 / 0.9036
+    against 0.8894 / 0.9042 for the published student, fingerprint F1 0.583
+    against 0.603, WCC F1 0.265 against 0.275;
+  - full reading of 1,963 pages with the published reader (98 test photos:
+    the 89 files shared with the Haller-1 test set and 9 volunteer photos;
+    147 tuning photos; 1,718 simulated pages): 1,357 seeds exact against
+    1,418, 0 wrong verified on both (one volunteer photo more than the
+    reader measure above, hence 1,418 against 1,417). The original run trained
+    three students with the same recipe and published one, chosen on private
+    benchmarks of real photos; on these pages the three read 1,356 to 1,418
+    seeds exact. The rebuilt detector's total is at the low end of that range;
+    on the test photos it reads 61 against 64 (range 61-64), on the tuning
+    photos 115 against 124, below the range (122-124).
 
 ## Versioning
 

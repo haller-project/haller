@@ -231,9 +231,34 @@ measure reads cropped words; section 5 counts the words of whole scans.
 
 **Detector** (recipe [`recipes/haller-2-detector`](../../recipes/haller-2-detector/README.md),
 six teachers and the student from scratch, without the 15 unpublished photos
-of blank paper and 16 card variants): in progress. The six teachers and the
-ensemble targets are rebuilt; the student is being trained again. Results will
-be added here when the run ends.
+of blank paper and 16 card variants; run on one RTX 3060, 2026-12-16). The
+full reading uses the published reader and engine; only the detector and its
+height factor change (1.087 measured by the recipe, 0.957 for the published
+detector; the factor only rescales the word crops to the engine's thresholds,
+and it is measured, not tuned).
+
+| Measure | Recipe | Published | Original run: 3 students, the published one included (same pages, reader and engine) |
+|---|---:|---:|---|
+| Simulated validation pages: word precision / recall | 0.8886 / 0.9036 | 0.8894 / 0.9042 | 0.888-0.893 / 0.904-0.906 |
+| Same: fingerprint F1 / WCC F1 | 0.583 / 0.265 | 0.603 / 0.275 | – |
+| Full reading of 1,963 pages: exact seeds | 1,357 | 1,418 | 1,356-1,418 |
+| 98 test photos: exact seeds / words read correctly (of 1,656 written) | 61 / 1,072 | 64 / 1,184 | 61-64 / – |
+| 147 tuning photos: exact seeds / words read correctly (of 2,148 written) | 115 / 1,878 | 124 / 1,966 | 122-124 / – |
+| 1,718 simulated pages: exact seeds | 1,181 | 1,230 | 1,172-1,230 |
+| Wrong verified, all pages | 0 | 0 | 0 |
+
+The 98 test photos are the 89 files shared with the Haller-1 test set and 9
+volunteer photos (one more than the reader measure above, hence 1,418 against
+1,417 for the published networks); the 2,148 tuning words are every word
+written on the 147 tuning photos, not the 1,872 cropped BIP39 words of the
+reader measure. Paired comparison on all pages: 125 seeds lost, 64 gained
+(exact McNemar test, p = 1.1e-5); difference −61 exact seeds (95 % bootstrap
+interval −88 to −35). The rebuilt detector keeps the safety result (no wrong
+verified result on the 1,963 pages) but reads fewer seeds than the published
+one. Its total is at the low end of the three students of the original run,
+and it is below them on the tuning photos. That run published the student
+chosen on private benchmarks, and it also saw the 15 photos and 16 variants
+that are not published.
 
 **Exact steps.** The published float weights of both networks
 (`recipes/haller-2-reader/data`, `recipes/haller-2-detector/data`) quantize
