@@ -31,7 +31,6 @@ import torch
 import torch.nn.functional as F
 from embit.bip39 import WORDLIST
 
-from . import native
 from .dictionary import ctc_word_scores, dictionary_tables
 from .model import folded_forward
 
@@ -142,6 +141,9 @@ def decode_ink(entry: dict) -> np.ndarray:
 
 def write(weights_path: str, sources: dict, count: int = 20, seed: int = 1, float_weights: dict = None) -> str:
     """Writes WEIGHTS-vectors.json next to the weights; returns its path."""
+    # the word library of SeedSigner (seedsigner.helpers.handwriting), imported only here: check_float and the
+    # decoding of the vectors work without it
+    from . import native
     model, decoder = native.word_model(weights_path), native.Decoder()
     entries = []
     for s in strips(sources, count, seed):

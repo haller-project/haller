@@ -76,6 +76,34 @@ a file is used only when its SHA-256 matches. No dataset is redistributed in
 this repository. Training on a GPU gives networks of the same level, not the
 same bits; every other step is exact.
 
+### Tests
+
+The tests check the published networks against the engine of a SeedSigner
+checkout: the reference vectors shipped in SeedSigner must be reproduced bit
+for bit by its C library, and the int16 reader must agree with the float
+reader published in `recipes/haller-2-reader/data`. Give the root of the
+checkout in `HALLER_SEEDSIGNER` (or put its `src` directory on `PYTHONPATH`);
+the C library is built there on first use (`make` and a C compiler are
+needed). Tests that need a checkout are skipped without one.
+
+```bash
+git clone https://github.com/haller-project/seedsigner-haller ../seedsigner
+python -m venv .venv && . .venv/bin/activate
+pip install -c requirements-lock.txt -e '.[train,test]'
+HALLER_SEEDSIGNER=../seedsigner pytest tests        # Haller-2 engine
+```
+
+The Haller-1 word library is no longer in the current fork. Its tests
+(`tests/test_vectors_haller1.py`, and `tests/test_emuru_resume.py`, whose
+module uses the same preprocessing) run on a checkout of the fork at commit
+`ee63ab3`, in a separate run:
+
+```bash
+git clone https://github.com/haller-project/seedsigner-haller ../seedsigner-h1
+git -C ../seedsigner-h1 checkout ee63ab3
+HALLER_SEEDSIGNER=../seedsigner-h1 pytest tests     # Haller-1 word library
+```
+
 ## Haller-1 (previous version)
 
 This part documents Haller-1 as released with the tag `haller-1`: four
@@ -242,10 +270,12 @@ its data were generated with the versions given in
 which are not the same for every model.
 
 ```bash
-# SeedSigner with the handwriting reader: its preprocessing and C library are
-# used here. The handwritten-seed branch ships the four Haller-1 files of the
-# weights table above (same SHA-256).
-git clone -b handwritten-seed https://github.com/haller-project/seedsigner-haller ../seedsigner
+# SeedSigner with the Haller-1 word reader: its preprocessing and C library are
+# used here. Commit ee63ab3 of the fork ships the four Haller-1 files of the
+# weights table above (same SHA-256); the current branch runs the Haller-2
+# engine instead.
+git clone https://github.com/haller-project/seedsigner-haller ../seedsigner
+git -C ../seedsigner checkout ee63ab3
 export PYTHONPATH=$PWD/../seedsigner/src
 
 python -m venv .venv && . .venv/bin/activate
@@ -459,8 +489,8 @@ differs by at most 2.5. Measured on 452 strips per Haller-1 expert: 613 such
 strips, no different best word, largest score difference 1.94. Over all the
 strips the best words differ on 5 to 6 %, always where the float model
 hesitates or reads nothing (often words that are not BIP39 words). The check
-fails the command otherwise; `tests/test_vectors.py` runs it again on the
-vectors shipped in SeedSigner.
+fails the command otherwise; `tests/test_vectors_haller1.py` runs it again on
+the vectors shipped in SeedSigner (see [Tests](#tests)).
 
 Names (optional, not in Haller-1):
 

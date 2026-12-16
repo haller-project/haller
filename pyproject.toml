@@ -19,6 +19,8 @@ train = ["torch"]
 names = ["pyarrow"]
 # emuru (generated handwriting, GPU); versions in requirements-emuru-lock.txt
 emuru = ["torch", "torchvision", "transformers<5", "diffusers", "einops"]
+# tests (tests/, see README.md "Tests")
+test = ["pytest"]
 # strips (synthetic lots of the Haller-2 reader); versions in requirements-strips-lock.txt
 strips = ["scipy", "scikit-image"]
 
