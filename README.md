@@ -14,6 +14,17 @@ never used for training.
 **Haller-2** is the current version (tag `haller-2`). **Haller-1**, the first
 version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version).
 
+## Repositories
+
+- [haller](https://github.com/haller-project/haller) (this repository): training pipeline, recipes and released
+  weights.
+- [seedsigner-haller](https://github.com/haller-project/seedsigner-haller): SeedSigner with Haller (branch
+  `handwritten-seed`): the C engine, the scan and review screens, and the ESP32-P4 port (`tools/esp32p4`).
+- [seedsigner-os](https://github.com/haller-project/seedsigner-os): SeedSigner OS images with Haller (branch
+  `haller-2`).
+- [hallerseed.org](https://github.com/haller-project/hallerseed.org): source of the site
+  [hallerseed.org](https://hallerseed.org) (pages, in-browser emulators, test seed library, contribution server).
+
 ## Projects using Haller
 
 Independent projects that reuse part of Haller. We have not reviewed or audited them; being listed is not an endorsement. To add a project, open an issue or a pull request.
