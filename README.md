@@ -14,6 +14,16 @@ never used for training.
 **Haller-2** is the current version (tag `haller-2`). **Haller-1**, the first
 version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version).
 
+## Projects using Haller
+
+Independent projects that reuse part of Haller. We have not reviewed or audited them; being listed is not an endorsement. To add a project, open an issue or a pull request.
+
+| Project | What it uses |
+|---|---|
+| [Goldfish](https://github.com/getAlby/goldfish) (Alby), stateless signer on an RP2350 board | Haller-1 training data (generated pages, blank-paper photos, font list); a word reader close to Haller-1's, trained by the Goldfish team |
+| [Doomsigner](https://github.com/bitsagarob/doomsigner) (branch `haller`), SeedSigner fork | The Haller-1 reader of seedsigner-haller: engine, weights, scan and review screens |
+| [Faraday](https://github.com/bitcoinpasada/faraday) (`faraday-handwriting`), offline signer in Rust | A Rust rewrite of the Haller-1 networks, with the Haller-1 weights and test vectors |
+
 ## Status: proof of concept
 
 The reading engine and the Haller-2 weights are complete and measured. The
