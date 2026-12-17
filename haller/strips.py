@@ -23,7 +23,8 @@ Check Code: 6 letters, optional label).
 The N strips are split between K processes (the first N % K processes write
 one more); process i draws from the seed SEED * 1000 + i and its strips follow
 those of process i - 1. The same N, SEED and K give the same lot, other values
-of K another one. After generation, the strips out of their plausible ranges
+of K another one. At most W of the K processes run at the same time
+(--workers W, default: the number of CPU cores); W does not change the lot. After generation, the strips out of their plausible ranges
 are removed (haller.variety; --no-filter keeps them).
 
 Output: x (N, 32, 256) uint8 ink maps, w widths, y labels, hand, image (id of a group
@@ -156,8 +157,11 @@ def generate(a):
     k = a.processes
     parts = [a.n // k + (1 if i < a.n % k else 0) for i in range(k)]
     t0 = time.time()
-    with get_context("fork").Pool(k) as pool:
-        res = pool.map(work, [(parts[i], a.seed * 1000 + i) for i in range(k)])
+    # Each of the K random streams runs in a fresh process forked from this one (maxtasksperchild=1), so the lot does
+    # not depend on how many streams run at the same time (--workers).
+    workers = min(k, a.workers or os.cpu_count() or 1)
+    with get_context("fork").Pool(workers, maxtasksperchild=1) as pool:
+        res = pool.map(work, [(parts[i], a.seed * 1000 + i) for i in range(k)], chunksize=1)
     x = np.concatenate([r[0] for r in res])
     w = np.concatenate([r[1] for r in res])
     y = np.array([v for r in res for v in r[2]])
@@ -197,7 +201,11 @@ def main():
     g.add_argument("seed", type=int)
     g.add_argument("--hand", required=True, choices=HANDS)
     g.add_argument("--grammar", required=True, choices=GRAMMARS)
-    g.add_argument("--processes", type=int, required=True, help="number of processes (part of the recipe of a lot)")
+    g.add_argument("--processes", type=int, required=True,
+                   help="number of random streams, one per process (part of the recipe of a lot)")
+    g.add_argument("--workers", type=int,
+                   help="processes running at the same time (default: the number of CPU cores, at most --processes); "
+                        "does not change the lot, only the memory and the time")
     g.add_argument("--fonts", required=True, help="directory of the 287 fonts of haller.fonts")
     g.add_argument("--emnist", required=True, help="EMNIST.npz of haller.emnist")
     g.add_argument("--nist", help="nist.npz of haller.nist (hands nist and real-capitals)")
