@@ -298,7 +298,9 @@ def main():
     t.add_argument("name")
     t.add_argument("--out", required=True)
     t.add_argument("--val", help="validation strips of real words (measurement, and trigger of the wsd decay)")
-    t.add_argument("--eval-processes", type=int, default=8)
+    t.add_argument("--eval-processes", type=int, default=1,
+                   help="processes of the per-epoch evaluation (default 1); each one is a separate Python process "
+                        "with its own copy of the evaluation strips and of the network, on top of the trainer's memory")
     a = ap.parse_args(argv)
     {"prepare": prepare, "haller1": haller1}.get(a.cmd, lambda a: train(a, extra))(a)
 
