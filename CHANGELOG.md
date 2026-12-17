@@ -8,6 +8,17 @@ the evaluation report (see `RELEASING.md`).
 
 ## Unreleased
 
+Recipes only; the weights do not change.
+
+- `haller.generate` draws the case of a word before its line number again
+  when no fingerprint is drawn (`--hex-share 0`), as when the cursive shards
+  c1-c8 of the Haller-1 recipe were made: these shards are reproduced
+  exactly again. Shards with fingerprints are unchanged.
+- `python -m haller.gnhk download`: GNHK with its pinned file list.
+- `haller.strips generate --workers`; `haller.mix train` evaluates in one
+  process by default; memory and disk needs of every step of the reader
+  recipe; the base reader in int16 in `recipes/haller-2-reader/data`.
+
 ## haller-2
 
 Second release: two networks instead of four, weights frozen on 2026-12-03.

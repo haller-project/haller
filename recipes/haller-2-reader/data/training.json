@@ -160,5 +160,5 @@
    "init": "haller-2-reader-base-float.npz"
   }
  },
- "note": "Training of the published networks on GPUs with 24 GB (two shards of 1.2 M strips). real_validation: share of 3,567 real words of a private validation set read as the right BIP39 word by the int16 network; simulated: simulated evaluation strips. The base reader's decay started at step 70,305; the recipe fixes that step (--decay-at)."
+ "note": "Training of the published networks on GPUs with 24 GB (two shards of 1.2 M strips). real_validation: share of 3,567 real words of a private validation set read as the right BIP39 word by the int16 network; it cannot be rebuilt. simulated: the same share on the simulated evaluation strips (eval.npz of haller.mix prepare --eval-from, BIP39 labels only) of the machine that trained the published networks; that file is not published and may hold strips of earlier lot versions, so a run of the recipe measures its curve on another evaluation set. To compare, evaluate the published int16 reader on the evaluation set your run built (python -m haller.evaluate): 93.57 % on the set built from the lots used for the published reader. The base reader's decay started at step 70,305; the recipe fixes that step (--decay-at)."
 }

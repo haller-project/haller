@@ -18,7 +18,9 @@ repository with fixed seeds. What this directory holds:
 | `real-words/` | manifests of the real handwritten words: source file, crop, label, attribution |
 | `data/haller-2-reader-float.npz` | float weights of the published reader (batch normalization folded) |
 | `data/haller-2-reader-base-float.npz` | float weights of the base reader it was fine-tuned from |
-| `data/training.json` | training curves and schedules of both networks |
+| `data/haller-2-reader-base-int16.npz` | the base reader in int16, as used by the glyph filter of the Word Check Code lots |
+| `data/training.json` | training curves and schedules of both networks (see "Training curves") |
+| `data/SHA256SUMS` | SHA-256 of the files of `data/` |
 | `real-words/README.md` | sources and licenses of the real words, attribution of every photo |
 
 ## Steps
@@ -34,12 +36,23 @@ sources (fonts, EMNIST, NIST SD19, GNHK, real-word datasets, Openverse photos)
 | Step | Reproduced | Work |
 |---|---|---|
 | Download of the sources (about 12 GB) | exactly (SHA-256) | depends on the network |
-| Synthetic lots | exactly with the pinned versions; a few pixels of a composed-hand strip can differ by one grey level on another processor | 2.36 M strips in 19 lots, CPU only, one process per core; the composed hands are the slowest |
+| Synthetic lots | exactly with the pinned versions, except the lots of the composed hand with lowercase or cursive styles on another processor (see "Composed hands on another processor") | 2.36 M strips in 19 lots, CPU only; the composed hands are the slowest |
 | Real-word lots | exactly, except the strips of photos removed from their site since (26 of 334,183) | 334,183 strips, CPU |
-| Mixture shards | exactly, given the lots (seeded draw) | one CPU core, about 5 GB of memory |
+| Mixture shards | exactly, given the lots (seeded draw) | one CPU core |
 | Base reader | same level, not the same bits | 78,742 steps (8.4 epochs of 2.4 M strips), one GPU |
 | Haller-2 reader | same level, not the same bits | 2 epochs of 1.2 M strips, one GPU |
 | Quantization of the published float weights | exactly | seconds |
+
+### Memory and disk
+
+| Step | Memory (RAM) | Disk written |
+|---|---|---|
+| Sources | small | about 12 GB |
+| Synthetic lots (`haller.strips generate`) | under 1 GB per running process (0.7 GB measured for the composed hand); `--workers W` runs W processes at a time (default: one per CPU core) without changing the lot | about 34 GB of lots in all, with the real-word and Haller-1 lots |
+| Glyph filter | small with `--processes 1` | small |
+| Mixture shards (`haller.mix prepare`) | 6 to 7 GB at the peak with the default `--group 3`: G shards of 200,000 strips of 8 KiB (1.6 GB each) are held at a time, plus one lot; a smaller `--group` lowers it | 20 GB (12 base shards) + 10 GB (6 fine-tuning shards) |
+| Training with `--fast` | about 6 GB at the peak for the trainer and one evaluation process (the default); each further evaluation process (`--eval-processes`) adds its own copy of the evaluation strips and of the network. GPU: two shards of about 1.6 GB plus the network | a cache of the same size as the shards (`.npy` files next to them): 20 GB + 10 GB |
+| Training without `--fast` | about 6 GB for the process; a memory limit that counts the page cache (container, cgroup) needs 12 GB or more, since every epoch reads the shards again. A GPU with 4 GB of memory is enough | none |
 
 ## Environment
 
@@ -92,7 +105,9 @@ detector recipe uses libraqm for one family of pages: the two generators do
 not share this setting.)
 
 `--processes` is part of a lot's recipe (each process has its own random
-stream): keep the value of `lots.tsv`.
+stream): keep the value of `lots.tsv`. `--workers` sets how many of these
+processes run at the same time (default: one per CPU core); it changes the
+memory and the time, not the lot.
 
 ```bash
 G="python -m haller.strips generate --fonts FONTS"
@@ -121,12 +136,14 @@ done
 
 Each lot drops the strips whose variety factors fall out of their allowed
 range (`haller.variety`, applied by `generate`; 30 strips in all, in the five
-`lines-composed` lots).
+`lines-composed` lots of the published reader).
 
 **Word Check Code lots.** Their letters exclude the EMNIST and NIST SD19
 glyphs, and the real capitals, that the base reader (int16) does not read as
-themselves. Run the filter with the base reader of step "Training" (or with
-the published one):
+themselves. Run the filter with the published base reader,
+`BASE_Q=recipes/haller-2-reader/data/haller-2-reader-base-int16.npz`, to get
+the lots of `lots.tsv`, or with the int16 base reader of your own run
+(`work/haller-2-reader-base_q.npz`, step "Training"):
 
 ```bash
 python -m haller.glyph_filter emnist BASE_Q.npz EMNIST.npz filtered/EMNIST.npz --processes 8
@@ -139,6 +156,20 @@ $G $LOTS/checkcode-real-capitals.npz 60000 257 --hand real-capitals --grammar co
 
 With the published base reader, the filter leaves out 16,133 of 352,897
 EMNIST letters, 19,603 of 392,590 NIST letters and 70 of 4,119 real capitals.
+With a base reader of your own run, these counts move by several percent
+(two runs of the recipe on the same shards: 15,934 and 15,245 EMNIST letters,
+19,480 and 17,077 NIST letters, 57 and 61 real capitals), and the three Word
+Check Code lots get other digests.
+
+`data/haller-2-reader-base-int16.npz` is the quantization of
+`data/haller-2-reader-base-float.npz` with its own activation ranges; this
+command rebuilds it bit for bit from the float weights (`SHARD` is any shard
+of strips: with `--ranges`, the calibrated ranges are only printed):
+
+```bash
+python -m haller.quantize $R/data/haller-2-reader-base-float.npz SHARD BASE_Q.npz --count 3000 --seed 1 \
+    --ranges $R/data/haller-2-reader-base-int16.npz
+```
 
 **Checked.** Samples of every kind of lot (150 to 400 strips per lot kind,
 first and last processes) were generated again and compared with the lots used
@@ -148,6 +179,28 @@ gives the same 3 pixels on the same machine: floating-point differences
 between processors in the spline interpolation of the composed hands. Such
 differences do not shift the random draws. The lots hold 2.36 M strips in
 all; the composed hands cost the most CPU per strip.
+
+#### Composed hands on another processor
+
+The composed hand interpolates its pen strokes with splines in floating
+point, and the result can differ in the last bits from one processor to
+another. Most strips are not affected (the first strip of each of the 118
+processes of `lines-composed-2`, generated again on another processor:
+118 of 118 identical). A difference can still change whether a strip is
+accepted (legibility check, normalization) or kept by the range filter; when
+it changes the acceptance, the rest of that process's strips follow another
+random path. One test on
+another processor gave, for every lot of the composed hand with lowercase or
+cursive styles (`lines-composed-1` to `-5`, `words-composed` and its capital
+subset), another content digest than `lots.tsv`: 31 strips dropped by the
+range filter instead of 30, `lines-composed-4` with 199,996 strips instead
+of 199,997, `words-composed-upper` with 49,675 strips instead of 49,682. The
+same lots generated twice on that processor were identical.
+`capitals-composed` (capitals only) was identical to `lots.tsv`. These lots
+are therefore reproduced statistically on another processor (same options,
+same mix of styles, counts within a few strips); their digests in `lots.tsv`
+check a run on a processor that gives the same floating-point results. The
+readers trained on such lots reach the same level (see "Results").
 
 Four lots were also generated whole from the downloaded sources only
 (`--offline`) and give the content digests of `lots.tsv`: `words-fonts-emnist`
@@ -162,6 +215,19 @@ c1-c8 (400,000 strips, `haller.generate --cursive`), the published strips of Emu
 (22,633) and the GNHK train crops kept by the published error filter (86,911,
 CC BY 4.0). `haller.mix haller1` adds the lot fields; its held-out images are
 groups of 10 consecutive strips, Emuru styles and GNHK pages.
+
+GNHK (GoodNotes Handwriting Kollection, CC BY 4.0; attribution in
+`NOTICE.md`) is downloaded with its pinned file list (1,374 files, about
+1.3 GB, each checked against `data/gnhk.sha256`):
+
+```bash
+python -m haller.gnhk download GNHK        # GNHK/train and GNHK/test; --mirror DIR and --offline as above
+```
+
+The cursive shards c1-c8 and the cursive validation are generated again
+exactly by the current `haller.generate`, in the environment of the Haller-1
+recipe (checked on another processor: `c1`, `c8` and `val_raw` give the
+digests of `recipes/haller-1/SHA256SUMS.content`).
 
 ```bash
 python -m haller.mix haller1 --cursive H1/c{1..8}.npz \
@@ -206,6 +272,7 @@ they come from (crop in the source, text, hand), in the order of the draws;
 `haller.real_capitals build` cuts them out again and splits them into letters:
 
 ```bash
+# environment of the synthetic lots (Python 3.14, requirements-strips-lock.txt)
 python -m haller.real_capitals build real-words/real-capitals.jsonl.gz SOURCES/ REAL_CAPITALS.npz --workers 8
 ```
 
@@ -221,7 +288,7 @@ All lots are files `LOTS/<name>.npz` (fields `x`, `w`, `y`, `image`, `keep`,
 
 ```bash
 R=recipes/haller-2-reader; OUT=work
-# 1. Shards of the two mixtures (CPU, memory: 3 shards of 200,000 strips at a time, about 5 GB)
+# 1. Shards of the two mixtures (CPU; memory: see "Memory and disk")
 python -m haller.mix prepare $R/mixtures.txt --lots LOTS --out $OUT --names haller-2-reader-base --shards 12 \
     --eval-from lines-fonts-emnist-2,lines-nist-2,lines-composed-2,cursive,emuru
 python -m haller.mix prepare $R/mixtures.txt --lots LOTS --out $OUT --names haller-2-reader --shards 6
@@ -234,8 +301,13 @@ python -m haller.mix train haller-2-reader --out $OUT -- --fast --space --channe
     --init $OUT/haller-2-reader-base.npz
 ```
 
-`haller.mix train` writes `NAME.npz` (float weights, batch normalization
-folded), `NAME_q.npz` (int16), `NAME.json` (score per epoch) and `NAME.log`.
+`haller.mix prepare` writes each shard to a temporary file and renames it
+when complete: after an interruption, the same command resumes and skips the
+shards already written. `haller.mix train` writes `NAME.npz` (float weights,
+batch normalization folded), `NAME_q.npz` (int16), `NAME.json` (score per
+epoch) and `NAME.log`. The per-epoch evaluation runs in one process by
+default; `--eval-processes N` (before `--`) runs it in N processes, faster,
+each one with its own memory (see "Memory and disk").
 
 **Base reader.** AdamW (learning rate 2e-3, weight decay 1e-4), batches of
 256, CTC loss, augmentation (horizontal stretch 0.8-1.2, vertical shift, ink
@@ -263,6 +335,24 @@ for 200,000 strips). The published networks were trained with 2 shards of
 1.2 M strips on 24 GB cards; the number of shards changes the order of the
 batches, not their content over an epoch.
 
+**Training curves.** `data/training.json` gives, per epoch, the
+`simulated` score of the published runs: the share of the simulated
+evaluation strips with a BIP39 label read as the right word by the int16
+network. These strips come from the `eval.npz` of the machine that trained
+the published networks; that file is not published and may hold strips of
+earlier lot versions, so a run of the recipe measures its curve on another
+set, the `eval.npz` that `haller.mix prepare --eval-from` builds from your
+lots. To compare a run with the published reader, evaluate both int16
+readers on your `eval.npz`:
+
+```bash
+python -m haller.evaluate PUBLISHED/haller-2-reader.npz work/haller-2-reader_q.npz work/eval.npz
+```
+
+On the evaluation set built from the lots of the published reader, the
+published int16 reader scores 93.57 % (1,182 strips with a BIP39 label). The
+`real_validation` column is measured on private photos and cannot be rebuilt.
+
 **Not bit-reproducible.** cuDNN and the CTC loss on CUDA are not deterministic
 (`--deterministic` exists but was not used): a run gives a network of the same
 level, not the same weights. See "Results" for the spread between runs.
@@ -287,9 +377,13 @@ the command gives that file bit for bit.
 
 SeedSigner reads both networks of Haller-2 from one file, `haller-2.bin`. The
 fork packs it from the int16 detector, the int16 reader and the manifest of
-the package:
+the package. Run it from a checkout of the current fork (its default branch:
+the checkout `ee63ab3` of "Environment" runs the Haller-1 engine and has no
+packing tool), in an environment with the fork's `tools` extra (numpy):
 
 ```bash
+git clone https://github.com/haller-project/seedsigner-haller ../seedsigner-current && cd ../seedsigner-current
+pip install -e '.[tools]'
 python -m seedsigner.helpers.haller.bench pack haller-2-detector.npz haller-2-reader.npz \
     src/seedsigner/resources/haller/haller-weights.json haller-2.bin
 ```
@@ -321,3 +415,23 @@ choose anything.
 
 Work of this run: base reader 8.4 epochs of 2.4 M strips, Haller-2 reader
 2 epochs of 1.2 M strips, mixture shards on one CPU core.
+
+### Checks anyone can run
+
+The benchmarks above use private photos. These checks use public data only.
+They come from a second, independent run of the recipe on another processor,
+with lots generated by that run: its composed-hand lots differed from
+`lots.tsv` as described in "Composed hands on another processor", and its
+cursive lot was not the published one (a generator bug, since fixed, changed
+the order of two random draws of `haller.generate`).
+
+| Check | This recipe, second run | Published |
+|---|---:|---:|
+| `haller.evaluate` on the `eval.npz` built by that run (BIP39 labels) | 91.49 % | 91.98 % |
+| `haller.evaluate` on 2,000 new `words-composed` strips (`haller.strips generate`, seed 903) | 91.08 % | 90.82 % |
+| Public regression set of the SeedSigner fork (`tests/handwriting_regression`, 47 cases, criteria of `test_regression.py`) | 47 of 47 | 45 of 47 (the 2 cases marked `pending` fail, as documented) |
+| Same set: cases read as verified although wrong | 0 | 0 |
+
+The first line is the reference to compare a run with: evaluate the
+published int16 reader and yours on the same `eval.npz` (see "Training
+curves").
