@@ -20,6 +20,7 @@ from embit.bip39 import WORDLIST
 from . import native, space
 
 _engine = {}
+WORDLIST_SET = frozenset(WORDLIST)
 
 
 
@@ -76,8 +77,15 @@ def main():
         for i in range(len(labels)):
             groups[str(d[a.by][i]) if a.by else "all"].append(i)
         for group, selection in sorted(groups.items()):
-            share = accuracy(a.weights, d["x"], d["w"], labels, a.processes, selection)
-            print(f"{path} {group}: {100 * share:.2f} % of {len(selection)} strips")
+            counted = [i for i in selection if labels[i] in WORDLIST_SET]
+            if not counted:
+                print(f"{path} {group}: no strip with a BIP39 word as its label ({len(selection)} strips); "
+                      "this benchmark counts BIP39 words only")
+                continue
+            share = accuracy(a.weights, d["x"], d["w"], labels, a.processes, counted)
+            print(f"{path} {group}: {100 * share:.2f} % of {len(counted)} strips with a BIP39 label"
+                  + (f" ({len(selection) - len(counted)} other strips not counted)" if len(counted) < len(selection)
+                     else ""))
 
 
 

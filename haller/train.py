@@ -11,7 +11,7 @@ images cut from photos by SeedSigner's page detection: x, w, y as in the
 shards, and a boolean `reel` field marking the strips of real photos): share
 of words whose most probable BIP39 word is the right one, on simulated and on
 real strips (EVAL.npz may have no `reel` field: every strip is then simulated,
-and the real score printed is 0). The float weights of the last epoch are
+and no real score is printed). The float weights of the last epoch are
 written to OUT.npz; with --select best, those of the epoch with the best
 simulated score (with --val, the best mean of the simulated and VAL scores).
 
@@ -295,6 +295,11 @@ def main():
     ctc = nn.CTCLoss(blank=0, zero_infinity=True)
     best, t0 = -1.0, time.time()
     pending = []
+    # epochs shown in the log: with a fixed decay step (--decay-at), the run ends after the decay, at
+    # decay_at * (1 + decay_frac) steps, before the cap --epochs
+    shown_epochs = a.epochs
+    if wsd and a.decay_at is not None:
+        shown_epochs = math.ceil(round(a.decay_at * (1 + a.decay_frac)) / epoch_steps)
 
     def evaluate_epoch(epoch, weights, loss):
         q = quantize.quantize(weights, quantize.calibrate(weights, calibration))
@@ -302,8 +307,8 @@ def main():
         sim = evaluate.accuracy(q, ev_x, ev_w, ev_y, n, np.nonzero(~ev_real)[0])
         real = evaluate.accuracy(q, ev_x, ev_w, ev_y, n, np.nonzero(ev_real)[0])
         val = evaluate.accuracy(q, va_x, va_w, va_y, n) if a.val else None
-        print(f"epoch {epoch + 1}/{a.epochs} loss {loss:.4f} "
-              f"words: simulated {100 * sim:.2f} % real {100 * real:.2f} %"
+        print(f"epoch {epoch + 1}/{shown_epochs} loss {loss:.4f} "
+              f"words: simulated {100 * sim:.2f} %" + (f" real {100 * real:.2f} %" if ev_real.any() else "")
               + (f" val {100 * val:.2f} %" if a.val else "") + f" {time.time() - t0:.0f} s", flush=True)
         pending.append((epoch, weights, sim, real, val))
 
