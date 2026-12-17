@@ -297,10 +297,12 @@ Each network has a recipe that starts from the official sources:
   bit for bit.
 - **Training** on another machine gives networks close to the published
   ones, not the same bits. The reader's training is not deterministic (cuDNN
-  and the CTC loss on CUDA). The detector's training gives the same weights
-  again only on the same GPU model with the same software versions; elsewhere
-  the GPU kernels change the order and precision of the floating-point
-  operations, and the differences grow over the epochs.
+  and the CTC loss on CUDA). The detector's training is not deterministic
+  either (cuDNN benchmark mode, bf16 autocast); on the same GPU model with the
+  same software versions a restarted run matched for its first epochs, which
+  is not a guarantee of identical weights. On another GPU model the kernels
+  change the order and precision of the floating-point operations, and the
+  differences grow over the epochs.
 - **Reader, rebuilt from scratch with the recipe**:
   - 1,872 BIP39 words cut from tuning photos, weighted by writing: 93.63 % against 93.49 % for the
     published reader (paired difference +0.14 point, 95 % interval −0.55 to

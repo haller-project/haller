@@ -46,14 +46,18 @@ Neither path gives back the published student, for two reasons:
   photos kept for measurements, which never enter training. Shards made from
   the published inputs differ from the original ones for these two families
   (about 8 % of the pages).
-- **Training is not portable bit for bit.** A detector training run again on
-  the same GPU model with the same software versions (driver, CUDA, PyTorch)
-  gives the same weights (a run restarted from scratch gave exactly the same
-  validation figures for its first four epochs). On another GPU model or with other library versions,
-  the GPU kernels change the order and the precision of the floating-point
+- **Training is not bit-reproducible.** The training script enables cuDNN
+  benchmark mode and bf16 autocast and does not request deterministic
+  algorithms, so identical weights are not guaranteed, even on the same
+  machine. One observation only: a run restarted from scratch on the same GPU
+  model with the same software versions (driver, CUDA, PyTorch) gave the same
+  validation figures for its first four epochs; full bit-identity was not
+  checked. On another GPU model or with other library versions, the GPU
+  kernels change the order and the precision of the floating-point
   operations; the rounding differences are tiny at first and grow over the
-  epochs. The published student was trained on another machine, so a rebuild
-  gets weights of a close level, not the same bits.
+  epochs. The published student was trained on another machine and with data
+  that are not all published (see above), so a rebuild gets weights of a
+  close level, not the same bits.
 
 Expected result of the default path, on the selection bench of step 9:
 about the range of the three students of the original run (1,938 to 2,013
@@ -296,7 +300,7 @@ Steps 6 to 9 below use `SEEDS=3`; on the optional path, set `SEEDS="1 2 3"`.
 ## Step 6: quantization
 
 ```bash
-SEEDS=3          # optional path: SEEDS="1 2 3"
+SEEDS=${SEEDS:-3} # optional path: SEEDS="1 2 3"
 for seed in $SEEDS; do
   python -m haller.detector $R/student$seed.npz $S/sim-validation0.npz $R/student${seed}_q.npz --per-channel --count 400
 done
@@ -449,7 +453,7 @@ logged by the training do not rank them: word F1 0.8966 (seed 1), 0.8972
 |---|---|---|
 | Downloads | exactly | SHA-256 of every file |
 | Pages | exactly, with the same inputs and versions | content of `x`, `y`, `yc`; variety log |
-| Training, ensemble maps | same bits only on the same GPU model with the same software versions | other GPU kernels change the order and precision of floating-point operations; the differences grow over the epochs |
+| Training, ensemble maps | not bit-identical; first epochs matched once on the same GPU and software | cuDNN benchmark mode and bf16 autocast; other GPU kernels change the order and precision of floating-point operations; the differences grow over the epochs |
 | Quantization, height factor, export | exactly | published float model → published weights, byte for byte |
 | Selection bench pages | exactly, with the same versions | digest of each plan (step 9) |
 

@@ -260,9 +260,9 @@ and it is below them on the tuning photos. That run published the best of
 its three students on private benchmarks, and it also saw the 15 photos and
 16 variants that are not published. The rebuild trained one student only
 (seed 3), which is the default path of the recipe. The detector's training
-gives the same weights again only on the same GPU model with the same
-software versions; the published student was trained on another machine, so
-even the same seed does not give back its weights.
+is not bit-reproducible (cuDNN benchmark mode, bf16 autocast), the public
+data differ from the original ones, and the published student was trained on
+another machine, so even the same seed does not give back its weights.
 
 The optional full path of the recipe trains three students and selects one
 with a public bench of 2,860 simulated pages (step 9 of the recipe; same
