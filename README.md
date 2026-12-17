@@ -19,11 +19,16 @@ version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version
 - [haller](https://github.com/haller-project/haller) (this repository): training pipeline, recipes and released
   weights.
 - [seedsigner-haller](https://github.com/haller-project/seedsigner-haller): SeedSigner with Haller (branch
-  `handwritten-seed`): the C engine, the scan and review screens, and the ESP32-P4 port (`tools/esp32p4`).
+  `handwritten-seed`): the C engine, the scan and review screens, and the ESP32-P4 port (`tools/esp32p4`). Branch
+  `haller-2-lite`: the engine's 8-bit networks and memory-saving options for microcontrollers (experimental).
 - [seedsigner-os](https://github.com/haller-project/seedsigner-os): SeedSigner OS images with Haller (branch
   `haller-2`).
 - [hallerseed.org](https://github.com/haller-project/hallerseed.org): source of the site
   [hallerseed.org](https://hallerseed.org) (pages, in-browser emulators, test seed library, contribution server).
+- [goldfish](https://github.com/haller-project/goldfish): fork of [Goldfish](https://github.com/getAlby/goldfish)
+  (Alby) with an experiment: Haller-2 lite (Haller-2 with 8-bit networks and memory-saving options) on its RP2350
+  board (branch [`haller-2-lite`](https://github.com/haller-project/goldfish/tree/haller-2-lite)); not yet run on a
+  real board.
 
 ## Projects using Haller
 
