@@ -80,6 +80,10 @@ which Haller recommends the writing styles):
 
 ### Reproducing Haller-2
 
+To use Haller, you do not need to train anything: download the published
+weights (release `haller-2`). The recipes are for checking the work and for
+extending it.
+
 Each network has a recipe that starts from the official sources (pinned
 versions, SHA-256 checked) and regenerates every synthetic image from fixed
 random seeds:
@@ -88,14 +92,17 @@ random seeds:
   and real word datasets, a base reader trained from scratch, the Haller-2
   reader fine-tuned from it, quantization, packing.
 - [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md):
-  training pages, an ensemble of six detectors distilled into one,
-  quantization, height calibration factor, export.
+  training pages, an ensemble of six detectors distilled into one student,
+  quantization, height calibration factor, export, and a public selection
+  bench. By default it trains one student; an optional path trains three
+  and keeps the best, as was done for the published weights.
 
 Downloads accept a local copy of the sources: `--mirror DIR` or
 `HALLER_SOURCES_MIRROR=DIR`, laid out as `DIR/<source>/<version>/<file>`;
 a file is used only when its SHA-256 matches. No dataset is redistributed in
-this repository. Training on a GPU gives networks of the same level, not the
-same bits; every other step is exact.
+this repository. Training on another machine gives networks close to the
+published ones, not the same bits (each recipe says why). Every other step
+is exact.
 
 ### Tests
 

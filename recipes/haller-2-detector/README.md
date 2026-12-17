@@ -1,5 +1,9 @@
 # Haller-2 detector: recipe from scratch to the int16 weights
 
+**To use Haller, you do not need to train anything:** download the published
+weights (release `haller-2`). This recipe is for checking the work and for
+extending it.
+
 This recipe rebuilds the word detector of Haller-2. The detector is the
 network that, in a camera still of a handwritten seed backup, finds the seed
 words, their numbers, the fingerprint line, the Word Check Code (WCC) line,
@@ -12,32 +16,60 @@ sources to the quantized weights read by the SeedSigner engine:
    real handwritten words, plus windows of the GNHK pages;
 3. train six detectors from scratch (the *teacher ensemble*);
 4. compute the averaged output maps of the ensemble on every training page;
-5. train three *student* detectors (seeds 1, 2 and 3) from one member of the
-   ensemble, on the ground truth and on the ensemble maps;
-6. quantize each student per channel to int16;
-7. measure the height calibration factor of each student;
-8. export the weights of each student;
-9. read a public bench of simulated pages with each student and keep the
-   best one.
+5. train one *student* detector with random seed 3, the seed of the
+   published student (the same seed does not give back its weights: see
+   [What to expect](#what-to-expect)), from one member of the ensemble, on the ground truth and on the ensemble
+   maps;
+6. quantize the student per channel to int16;
+7. measure its height calibration factor;
+8. export its weights;
+9. read a public bench of simulated pages with the student and compare it
+   with the published detector.
 
-Training does not reproduce the same bits (GPU arithmetic, see
-[Reproducibility](#reproducibility)); every other step is deterministic:
-downloads and weights are checked by SHA-256, the pages of the selection
-bench by one digest per plan. The float weights of the published student and
-its activation ranges are in `data/`: from them, the second command of step 6
-and then steps 7 and 8 run on `$R/published_q.npz` rebuild the published
-weights byte for byte.
+**Optional full path.** The published student is the best of three students
+(seeds 1, 2 and 3). To apply the same selection, train the three students
+in step 5, run steps 6 to 8 for each of them, and let the bench of step 9
+keep the best one. Step 5 gives the optional command after the default one;
+steps 6 to 9 loop over `$SEEDS` (`3` by default, `"1 2 3"` on the optional
+path).
 
-**The published weights were trained on more photos than this recipe can
-give you.** The training part of the pages composed on photos used 108 photos
-of blank paper and notebooks and 156 card variants. 15 of these photos and 16
-of these variants show printed matter of third parties (an advertisement, a
-book cover, a product label) and are not published. The published archive
-holds 144 photos and 233 variants: the training part listed in
-`data/photo_*_train.txt` (93 and 140), and the photos kept for measurements,
-which never enter training. Shards made from the published inputs differ from
-the original ones for these two families (about 8 % of the pages); a rebuild
-from this recipe gives a detector close to the published one, not the same.
+### What to expect
+
+Neither path gives back the published student, for two reasons:
+
+- **The public data differ.** The training part of the pages composed on
+  photos used 108 photos of blank paper and notebooks and 156 card variants.
+  15 of these photos and 16 of these variants show printed matter of third
+  parties (an advertisement, a book cover, a product label) and are not
+  published. The published archive holds 144 photos and 233 variants: the
+  training part listed in `data/photo_*_train.txt` (93 and 140), and the
+  photos kept for measurements, which never enter training. Shards made from
+  the published inputs differ from the original ones for these two families
+  (about 8 % of the pages).
+- **Training is not portable bit for bit.** A detector training run again on
+  the same GPU model with the same software versions (driver, CUDA, PyTorch)
+  gives the same weights (a run restarted from scratch gave exactly the same
+  validation figures for its first four epochs). On another GPU model or with other library versions,
+  the GPU kernels change the order and the precision of the floating-point
+  operations; the rounding differences are tiny at first and grow over the
+  epochs. The published student was trained on another machine, so a rebuild
+  gets weights of a close level, not the same bits.
+
+Expected result of the default path, on the selection bench of step 9:
+about the range of the three students of the original run (1,938 to 2,013
+exact seeds of 2,860 pages), with no wrong verified result. A rebuild of the
+seed-3 student with this recipe read 1,961. This is not necessarily the
+level of the published student (2,013). The optional full path trains three
+students and keeps the best one, which is how the published student was
+chosen; it applies the same selection method, which may come closer to the
+published level, but it does not give back the published weights.
+
+Every step other than training is deterministic: downloads and weights are
+checked by SHA-256, the pages of the selection bench by one digest per plan.
+The float weights of the published student and its activation ranges are in
+`data/`: from them, the second command of step 6, then the commands of
+steps 7 and 8 with `$R/published_q.npz` in place of `$R/student${seed}_q.npz`,
+rebuild the published weights byte for byte.
 
 ## Contents
 
@@ -74,10 +106,11 @@ from this recipe gives a detector close to the published one, not the same.
   the pages of the selection bench.
 - Host memory: 6 GB for each training (step 5 with `--prefetch 1`).
 - Amount of work: 281 shards of 1,000 pages, each generated by one CPU
-  thread; six teachers of 20 epochs and three students of 8 epochs, about
-  276,000 pages per epoch (144 epochs in all); one pass of the six teachers
-  over the training pages for the ensemble maps; 2,860 bench pages, generated
-  once, then read on the CPU by each student and by the published reference.
+  thread; six teachers of 20 epochs and one student of 8 epochs, about
+  276,000 pages per epoch (128 epochs in all; 144 with the three students of
+  the optional path); one pass of the six teachers over the training pages
+  for the ensemble maps; 2,860 bench pages, generated once, then read on the
+  CPU by the student (or the three students) and by the published reference.
 
 Every download goes through `haller/sources.py`: give `--mirror DIR` (or set
 `HALLER_SOURCES_MIRROR`) to read the files from a local copy laid out as
@@ -234,29 +267,37 @@ The ensemble averages the probabilities of the six members (and their height
 maps), page by page, on the pages as stored. The maps take about 80 GB
 (uint8, uncompressed).
 
-## Step 5: three students
+## Step 5: the student
 
 ```bash
-for seed in 1 2 3; do
-  python -m haller.train_detector $R/student$seed.npz $SHARDS --epochs 8 --seed $seed $OPTS \
-    --teacher-maps $R/teach --ens-weight 3 --lr 3e-4 --init $R/teacher2.npz --freeze-bn --prefetch 1
+OPTS_STUDENT="--epochs 8 --teacher-maps $R/teach --ens-weight 3 --lr 3e-4 --init $R/teacher2.npz --freeze-bn --prefetch 1"
+python -m haller.train_detector $R/student3.npz $SHARDS --seed 3 $OPTS $OPTS_STUDENT
+```
+
+The student starts from teacher 2, keeps its batch normalization statistics,
+and learns each output from the ground truth and from the ensemble maps with
+weights 1 and 3 (card area and card kernel: ground truth only). Teacher 2 as
+starting point was chosen on private benchmarks of real photos; the recipe
+fixes it. `--prefetch 1` decompresses one shard ahead instead of two: with
+the ensemble maps, a shard takes up to 2.5 GB of host memory, and the student
+then trains within 6 GB. It does not change the result.
+
+**Optional: three students.** Train seeds 1 and 2 as well. The three
+students differ only by their seed (order of the shards, augmentation).
+
+```bash
+for seed in 1 2; do
+  python -m haller.train_detector $R/student$seed.npz $SHARDS --seed $seed $OPTS $OPTS_STUDENT
 done
 ```
 
-Each student starts from teacher 2, keeps its batch normalization statistics,
-and learns each output from the ground truth and from the ensemble maps with
-weights 1 and 3 (card area and card kernel: ground truth only). The three
-students differ only by their seed (order of the shards, augmentation). Step 9
-keeps one of them. Teacher 2 as starting point was chosen on private
-benchmarks of real photos; the recipe fixes it.
-`--prefetch 1` decompresses one shard ahead instead of two: with the ensemble
-maps, a shard takes up to 2.5 GB of host memory, and the student then trains
-within 6 GB. It does not change the result.
+Steps 6 to 9 below use `SEEDS=3`; on the optional path, set `SEEDS="1 2 3"`.
 
 ## Step 6: quantization
 
 ```bash
-for seed in 1 2 3; do
+SEEDS=3          # optional path: SEEDS="1 2 3"
+for seed in $SEEDS; do
   python -m haller.detector $R/student$seed.npz $S/sim-validation0.npz $R/student${seed}_q.npz --per-channel --count 400
 done
 ```
@@ -278,7 +319,8 @@ python -m haller.detector recipes/haller-2-detector/data/haller-2-detector-float
 ## Step 7: height calibration factor
 
 ```bash
-for seed in 1 2 3; do
+SEEDS=${SEEDS:-3}
+for seed in $SEEDS; do
   python -m haller.height_factor $R/student${seed}_q.npz $S/sim-validation0.npz --json $R/height_factor$seed.json
 done
 ```
@@ -291,12 +333,13 @@ of the median of the height map divided by its target. The published detector
 measures r = 0.015585, factor **0.957**; the engine applies it from the field
 `detector_height_factor` of its weights manifest. Each student has its own
 factor: the three students of the original run measure 0.892 (seed 1), 0.898
-(seed 2) and 0.957 (seed 3).
+(seed 2) and 0.957 (seed 3); the seed-3 rebuild measured 1.087.
 
 ## Step 8: export
 
 ```bash
-for seed in 1 2 3; do
+SEEDS=${SEEDS:-3}
+for seed in $SEEDS; do
   python -m haller.detector_export $R/student${seed}_q.npz $R/export$seed --name haller-2-detector --weights-only
 done
 ```
@@ -313,12 +356,13 @@ library of the Haller-1 release (`seedsigner.helpers.handwriting` on the
 Python path). For Haller-2, the SeedSigner fork checks the packed weights with
 its own tests.
 
-## Step 9: selection bench, keep one student
+## Step 9: selection bench
 
-The three students read the same pages with the published engine. The
-student kept is the one with the most exact seeds among those with no wrong
-verified result. The bench uses simulated
-pages only, generated from public sources with fixed seeds:
+The student reads a public bench of simulated pages with the published
+engine, next to the published detector. On the optional path, the three
+students read the same pages and the bench keeps one: the one with the most
+exact seeds among those with no wrong verified result. The bench uses
+simulated pages only, generated from public sources with fixed seeds:
 `selection/pages.py` writes 5 plans of 572 pages (seeds 101 to 105, 2,860
 pages): seeds written by hand on plain, lined or squared paper, on
 SeedSigner's backup card or on the Haller printable card, in capitals
@@ -331,6 +375,7 @@ weights blob in place of the published detector, with its own height factor;
 the reader and the engine stay those of the release.
 
 ```bash
+SEEDS=${SEEDS:-3}
 git clone https://github.com/haller-project/seedsigner-haller $R/seedsigner
 sha256sum $R/seedsigner/src/seedsigner/resources/haller/haller-2.bin   # a073ef30…, the Haller-2 release
 make -C $R/seedsigner/src/seedsigner/helpers/haller/native tools
@@ -343,9 +388,9 @@ for s in 101 102 103 104 105; do
   python $B/pages.py digest $R/selection/plan$s --seed $s
 done
 python $B/read.py $R/selection/res --pages $R/selection/plan10{1,2,3,4,5} --detector published \
-  --detector seed1=$R/export1/haller-2-detector.npz:$(jq .factor $R/height_factor1.json) \
-  --detector seed2=$R/export2/haller-2-detector.npz:$(jq .factor $R/height_factor2.json) \
-  --detector seed3=$R/export3/haller-2-detector.npz:$(jq .factor $R/height_factor3.json)
+  $(for seed in $SEEDS; do
+      echo --detector seed$seed=$R/export$seed/haller-2-detector.npz:$(jq .factor $R/height_factor$seed.json)
+    done)
 ```
 
 `pages.py generate` can run in slices (`--start`, `--end`) in parallel: each
@@ -361,36 +406,42 @@ d90bfea8101013e508b8c1514a4b615cf1e0dc9bccb022639ef44997efe04a1b  seed 104
 ```
 
 `read.py` writes `summary.md` and names the student kept: the one with the
-most exact seeds among those with no wrong verified result. `published`
-reads the release as it is, for reference; it is never a candidate.
+most exact seeds among those with no wrong verified result. On the default
+path there is one candidate, so `read.py` simply marks it as kept.
+`published` reads the release as it is, for reference; it is never a
+candidate. In `summary.md`, the last column compares each detector with the
+kept one; on the default path it appears on the `published` row, with
+gained and lost swapped relative to the table below.
 
 The engine is the one whose weights blob has the SHA-256
 `a073ef30ea0abab6ac7ddbe33631238f409d203fbd1790a809cd2fb6a9d08b17` (the
-Haller-2 release); another engine gives other numbers. The three students of
-the original run on this bench (2,860 pages, 51,480 words written; the
-`published` reference row is left out: it reads the same blob as seed 3 and
-gives the same results):
+Haller-2 release); another engine gives other numbers. Reference results on
+this bench (2,860 pages, 51,480 words written): the three students of the
+original run, and the seed-3 student rebuilt with this recipe. The
+`published` row is left out: it reads the same blob as the original seed 3
+and gives the same results.
 
-| Student | Height factor | Exact seeds | Words read correctly | Verified | Wrong verified | Against the kept student (gained / lost) |
+| Student | Height factor | Exact seeds | Words read correctly | Verified | Wrong verified | Against the published student (gained / lost) |
 |---|---:|---:|---:|---:|---:|---|
-| seed 1 | 0.892 | 1,938 | 41,281 | 1,018 | 0 | +89 / −164 (p = 2.8e-6) |
-| seed 2 | 0.898 | 1,978 | 42,210 | 1,035 | 0 | +96 / −131 (p = 0.024) |
-| **seed 3 (published)** | 0.957 | **2,013** | 42,153 | 1,052 | 0 | – |
+| original seed 1 | 0.892 | 1,938 | 41,281 | 1,018 | 0 | +89 / −164 (p = 2.8e-6) |
+| original seed 2 | 0.898 | 1,978 | 42,210 | 1,035 | 0 | +96 / −131 (p = 0.024) |
+| **original seed 3 (published)** | 0.957 | **2,013** | 42,153 | 1,052 | 0 | – |
+| rebuilt seed 3 (default path) | 1.087 | 1,961 | 41,984 | 996 | 0 | +119 / −171 (p = 0.0027) |
 
 (p: exact McNemar test on the pages read exactly by one student and not the
-other.) The bench keeps seed 3, the student that was published. For seed 3,
-the blob that `read.py` builds is byte for byte the blob of the release. The
-weights of the seed-1 and seed-2 students are not published: of this table,
-only the seed-3 row can be reproduced from `data/` (steps 6 to 8). The three students rank in the same order on the full reading of
-1,963 pages of `releases/haller-2/EVALUATION.md` § 9, which includes private
-photos (seed 3: 1,418 exact seeds, seed 2: 1,403, seed 1: 1,356). The
-validation scores logged by the training do not rank them: word F1 0.8966
-(seed 1), 0.8972 (seed 2) and 0.8967 (seed 3), and seed 1 has the best
-fingerprint and WCC F1 (0.605 and 0.284, against 0.603 and 0.275 for seed 3).
-
-The rebuild described under Reproducibility trained only the seed-3
-student. On this bench it reads 1,961 exact seeds, between seed 1 and seed 2
-of the original run, with no wrong verified result.
+other.) **Expected result of the default path:** about 1,938 to 2,013 exact
+seeds and 0 wrong verified. Run on the three students of the original run,
+the bench keeps seed 3, the student that was published. On a rebuild with
+the optional path, it keeps the best of your three students. For that student, the blob that `read.py`
+builds is byte for byte the blob of the release. The weights of the original
+seed-1 and seed-2 students are not published: of the original rows, only the
+seed-3 row can be reproduced from `data/` (steps 6 to 8). The three original
+students rank in the same order on the full reading of 1,963 pages of
+`releases/haller-2/EVALUATION.md` § 9, which includes private photos (seed 3:
+1,418 exact seeds, seed 2: 1,403, seed 1: 1,356). The validation scores
+logged by the training do not rank them: word F1 0.8966 (seed 1), 0.8972
+(seed 2) and 0.8967 (seed 3), and seed 1 has the best fingerprint and WCC F1
+(0.605 and 0.284, against 0.603 and 0.275 for seed 3).
 
 ## Reproducibility
 
@@ -398,20 +449,20 @@ of the original run, with no wrong verified result.
 |---|---|---|
 | Downloads | exactly | SHA-256 of every file |
 | Pages | exactly, with the same inputs and versions | content of `x`, `y`, `yc`; variety log |
-| Training, ensemble maps | not the same bits | bf16 arithmetic and non-deterministic GPU kernels |
+| Training, ensemble maps | same bits only on the same GPU model with the same software versions | other GPU kernels change the order and precision of floating-point operations; the differences grow over the epochs |
 | Quantization, height factor, export | exactly | published float model → published weights, byte for byte |
 | Selection bench pages | exactly, with the same versions | digest of each plan (step 9) |
 
 What to expect from a rebuild: on the simulated validation pages, the six
 teachers of the published run reach word precision 0.842-0.894 and recall
-0.900-0.916, fingerprint F1 0.46-0.59, WCC F1 0.19-0.28; three students
-from the same recipe reach word precision 0.888-0.893 and recall 0.904-0.906.
+0.900-0.916, fingerprint F1 0.46-0.59, WCC F1 0.19-0.28; the three students
+of the original run reach word precision 0.888-0.893 and recall 0.904-0.906.
 The published student: word 0.8894 / 0.9042, number 0.9055 / 0.9075,
 fingerprint F1 0.6033, WCC F1 0.2753, outside text F1 0.6789,
 crossed-out F1 0.7398.
 
-A rebuild from scratch with this recipe (without the unpublished photos,
-one student only: seed 3) gave teachers with word precision 0.867-0.891 and
+A rebuild from scratch with the default path of this recipe (without the
+unpublished photos, one student: seed 3) gave teachers with word precision 0.867-0.891 and
 recall 0.897-0.905; one of them had a weak WCC channel (F1 0.07); all six
 were kept, since the original run kept every teacher without selection. Its
 student reached word 0.8886 / 0.9036, fingerprint F1 0.583, WCC F1 0.265,
@@ -423,8 +474,9 @@ run read 1,356 to 1,418 of these pages exactly. On the selection bench of
 step 9, the rebuilt student reads 1,961 of 2,860 pages exactly, within the
 range of the three original students (1,938 to 2,013). Expect a rebuild in
 these ranges, with weights that differ from the published ones. The original
-run also trained three students and kept one, chosen on private photos;
-step 9 makes this choice with public pages and keeps the same student.
+run trained three students and kept one, chosen on private photos; the
+optional path of step 9 makes this choice with public pages; run on the
+three original students, it keeps the same one.
 
 The student training reads the ensemble maps (about 80 GB) once per epoch.
 On a hard disk, this reading, not the GPU, sets the pace of the training. If

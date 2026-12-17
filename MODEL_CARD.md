@@ -140,8 +140,10 @@ are not published:
   learning rate of the base reader starts to decay and the detector chosen as
   the starting point of the student. The recipes fix these values. The
   original run trained three students (seeds 1, 2 and 3) and published the
-  one that read best on private photos; the detector recipe now makes this choice with
-  a public bench of simulated pages, which keeps the same student.
+  one that read best on private photos. The detector recipe trains one
+  student (seed 3) by default; its optional full path trains three and makes
+  this choice with a public bench of simulated pages. Run on the three
+  original students, that bench keeps the published one.
 
 ## Evaluation
 
@@ -280,6 +282,10 @@ the seed: keep them as secret as the words.
 
 ## Reproducibility
 
+You do not need to train anything to use Haller: the published weights are
+attached to the release. The recipes are for checking the work and for
+extending it.
+
 Each network has a recipe that starts from the official sources:
 [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md) and
 [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md).
@@ -289,7 +295,12 @@ Each network has a recipe that starts from the official sources:
   (`recipes/haller-2-reader/data`, `recipes/haller-2-detector/data`, with the
   activation ranges of the detector) quantize to the published int16 files
   bit for bit.
-- **Training** on a GPU gives networks of the same level, not the same bits.
+- **Training** on another machine gives networks close to the published
+  ones, not the same bits. The reader's training is not deterministic (cuDNN
+  and the CTC loss on CUDA). The detector's training gives the same weights
+  again only on the same GPU model with the same software versions; elsewhere
+  the GPU kernels change the order and precision of the floating-point
+  operations, and the differences grow over the epochs.
 - **Reader, rebuilt from scratch with the recipe**:
   - 1,872 BIP39 words cut from tuning photos, weighted by writing: 93.63 % against 93.49 % for the
     published reader (paired difference +0.14 point, 95 % interval −0.55 to
@@ -318,7 +329,8 @@ Each network has a recipe that starts from the official sources:
     selection bench of the recipe (2,860 simulated pages) ranks the three
     original students in the same order and keeps the published one (2,013
     exact seeds, against 1,978 and 1,938); the rebuilt student, trained with
-    seed 3 only, reads 1,961 there, between the other two.
+    seed 3 only (the default path of the recipe), reads 1,961 there, between
+    the other two.
 
 ## Versioning
 

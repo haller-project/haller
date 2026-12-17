@@ -68,6 +68,9 @@ photos stay private; their manifest is `test-manifest.json`.
 
 ## Reproducing the weights
 
+To use Haller, you do not need to train anything: the weights are attached to
+this release. The recipes are for checking the work and for extending it.
+
 - Reader: `recipes/haller-2-reader` of the repository. Rebuilt from
   scratch, it reads 93.63 % of 1,872 words cut from private tuning photos,
   against 93.49 % for the published reader (paired difference +0.14 point,
@@ -78,8 +81,12 @@ photos stay private; their manifest is `test-manifest.json`.
   wrong verified result on either. The original training produced three
   students with this recipe (1,356 to 1,418) and published the one that read
   best on private photos. The
-  recipe now trains three students and keeps one with a public bench of 2,860
-  simulated pages; that bench keeps the published student.
+  recipe trains one student (seed 3) by default; on a public bench of 2,860
+  simulated pages, expect a result within the range of the three original
+  students (1,938 to 2,013 exact seeds; the rebuild read 1,961), not
+  necessarily the level of the published one. Its optional full path trains
+  three students and keeps one with that bench; run on the three original
+  students, the bench keeps the published one.
   Details: `EVALUATION.md` § 9.
 - The float weights of both networks, published in the recipes, quantize to
   the published files bit for bit.
