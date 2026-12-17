@@ -214,7 +214,7 @@ cores.
 ## 9. Reproducibility of the weights
 
 **Reader** (recipe [`recipes/haller-2-reader`](../../recipes/haller-2-reader/README.md),
-run from scratch on one consumer GPU, 2026-12-14):
+run from scratch, 2026-12-14):
 
 | Measure | Recipe | Published | Published reader, 3 training runs with different random seeds |
 |---|---:|---:|---|
@@ -231,7 +231,7 @@ measure reads cropped words; section 5 counts the words of whole scans.
 
 **Detector** (recipe [`recipes/haller-2-detector`](../../recipes/haller-2-detector/README.md),
 six teachers and the student from scratch, without the 15 unpublished photos
-of blank paper and 16 card variants; run on one consumer GPU, 2026-12-16). The
+of blank paper and 16 card variants; run on 2026-12-16). The
 full reading uses the published reader and engine; only the detector and its
 height factor change (1.087 measured by the recipe, 0.957 for the published
 detector; the factor only rescales the word crops to the engine's thresholds,
@@ -256,9 +256,17 @@ reader measure. Paired comparison on all pages: 125 seeds lost, 64 gained
 interval −88 to −35). The rebuilt detector keeps the safety result (no wrong
 verified result on the 1,963 pages) but reads fewer seeds than the published
 one. Its total is at the low end of the three students of the original run,
-and it is below them on the tuning photos. That run published the student
-chosen on private benchmarks, and it also saw the 15 photos and 16 variants
-that are not published.
+and it is below them on the tuning photos. That run published the best of
+its three students on private benchmarks, and it also saw the 15 photos and
+16 variants that are not published. The rebuild trained one student only
+(seed 3).
+
+The recipe now selects the student with a public bench of 2,860 simulated
+pages (step 9 of the recipe; same published reader and engine). The three
+students of the original run read 1,938 (seed 1), 1,978 (seed 2) and 2,013
+(seed 3, published) seeds exactly, with no wrong verified result: the same
+order as on the 1,963 pages above, and the bench keeps the published student.
+The rebuilt student reads 1,961, between seed 1 and seed 2.
 
 **Exact steps.** The published float weights of both networks
 (`recipes/haller-2-reader/data`, `recipes/haller-2-detector/data`) quantize

@@ -137,9 +137,11 @@ are not published:
   third-party printed matter (an advertisement, a book cover, a product
   label); the recipe trains without them;
 - a few training choices were made on private photos: the step where the
-  learning rate of the base reader starts to decay, the detector chosen as the
-  starting point of the student, and the seed of the student. The recipes fix
-  these values.
+  learning rate of the base reader starts to decay and the detector chosen as
+  the starting point of the student. The recipes fix these values. The
+  original run trained three students (seeds 1, 2 and 3) and published the
+  one that read best on private photos; the detector recipe now makes this choice with
+  a public bench of simulated pages, which keeps the same student.
 
 ## Evaluation
 
@@ -288,7 +290,7 @@ Each network has a recipe that starts from the official sources:
   activation ranges of the detector) quantize to the published int16 files
   bit for bit.
 - **Training** on a GPU gives networks of the same level, not the same bits.
-- **Reader, rebuilt from scratch with the recipe** (one consumer GPU):
+- **Reader, rebuilt from scratch with the recipe**:
   - 1,872 BIP39 words cut from tuning photos, weighted by writing: 93.63 % against 93.49 % for the
     published reader (paired difference +0.14 point, 95 % interval −0.55 to
     +0.85; three training runs of the published reader with different random
@@ -297,8 +299,8 @@ Each network has a recipe that starts from the official sources:
     the 89 files shared with the Haller-1 test set and 8 volunteer photos;
     147 tuning photos; 1,718 simulated pages): 1,415 seeds exact against
     1,417, 0 wrong verified on both.
-- **Detector, rebuilt from scratch with the recipe** (one consumer GPU; six
-  teachers, ensemble targets and the student, without the 15 unpublished
+- **Detector, rebuilt from scratch with the recipe** (six teachers, ensemble
+  targets and one student, without the 15 unpublished
   photos of blank paper and 16 card variants):
   - simulated validation pages: word precision / recall 0.8886 / 0.9036
     against 0.8894 / 0.9042 for the published student, fingerprint F1 0.583
@@ -310,9 +312,13 @@ Each network has a recipe that starts from the official sources:
     reader measure above, hence 1,418 against 1,417). The original run trained
     three students with the same recipe and published one, chosen on private
     benchmarks of real photos; on these pages the three read 1,356 to 1,418
-    seeds exact. The rebuilt detector's total is at the low end of that range;
-    on the test photos it reads 61 against 64 (range 61-64), on the tuning
-    photos 115 against 124, below the range (122-124).
+    seeds exact. The rebuilt detector's total (1,357) is at the low end of
+    that range; on the test photos it reads 61 against 64 (range 61-64), on
+    the tuning photos 115 against 124, below the range (122-124). The public
+    selection bench of the recipe (2,860 simulated pages) ranks the three
+    original students in the same order and keeps the published one (2,013
+    exact seeds, against 1,978 and 1,938); the rebuilt student, trained with
+    seed 3 only, reads 1,961 there, between the other two.
 
 ## Versioning
 

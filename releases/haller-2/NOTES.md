@@ -76,7 +76,10 @@ photos stay private; their manifest is `test-manifest.json`.
   exact seed on 1,357 of 1,963 pages (98 test photos, 147 tuning photos,
   1,718 simulated pages) against 1,418 for the published detector, with no
   wrong verified result on either. The original training produced three
-  students with this recipe (1,356 to 1,418) and published one of them.
+  students with this recipe (1,356 to 1,418) and published the one that read
+  best on private photos. The
+  recipe now trains three students and keeps one with a public bench of 2,860
+  simulated pages; that bench keeps the published student.
   Details: `EVALUATION.md` § 9.
 - The float weights of both networks, published in the recipes, quantize to
   the published files bit for bit.
