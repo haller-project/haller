@@ -7,6 +7,23 @@ carries the files that are not in the git history.
 
 ## Numbering
 
+Each component of the project has its own version number. "Haller-N" names a
+model generation.
+
+| Component | Repository | Version | Changes when |
+|---|---|---|---|
+| Model | `haller-project/haller` (this one) | `haller-N[.M]`, e.g. `haller-2`, `haller-2.1` | the weights or the reading results change |
+| SeedSigner integration | `haller-project/seedsigner-haller` | upstream SeedSigner version + own counter, e.g. `0.8.7-haller.1`, `0.8.7-haller.2` | screens, flows or the integration engine change, or a new model is embedded |
+| SeedSigner OS images | `haller-project/seedsigner-os` | the number of the fork release they embed | a new fork release is embedded |
+
+The hallerseed.org site has no version. A change of screens or flows in the
+fork bumps only the fork counter, never the model version. The notes of each
+fork release name the model it embeds ("reads with the Haller-2 weights,
+`haller-2`"). Every release, of any component, needs the maintainer's
+approval.
+
+Within the model:
+
 - `haller-N`: new training of the weights.
 - `haller-N.M`: change without retraining (calibration, thresholds, corrected
   quantization). The weight files keep the `haller-N-` prefix when they are
