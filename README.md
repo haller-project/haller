@@ -334,8 +334,13 @@ the repository root:
   and `GNHK/test`. The official page (https://goodnotes.com/gnhk) no longer
   offers the download (November 2026); the Hugging Face dataset
   `aryaman27/goodnotes-handwritten-dataset`, revision `9042977`, holds the same
-  files (`train_data/train`, `test_data/test`). Check them with
-  `(cd GNHK && sha256sum -c ../data/gnhk.sha256)`.
+  files (`train_data/train`, `test_data/test`). This command downloads them
+  into `GNHK/train` and `GNHK/test` and checks each file against
+  `data/gnhk.sha256` (1,374 files, about 1.3 GB):
+
+  ```bash
+  python -m haller.gnhk download GNHK
+  ```
 - optionally the names dataset as Parquet files.
 
 Run all commands from the repository root (default paths are relative to it).

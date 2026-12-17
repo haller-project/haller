@@ -59,7 +59,8 @@ NVIDIA GPU.
 
 Inputs, as in the main README: the 287 and 115 fonts (`haller.fonts`, checked
 against `data/fonts.sha256` and `data/fonts_cursive.sha256`), EMNIST
-(`haller.emnist`), the GNHK train split (checked against `data/gnhk.sha256`),
+(`haller.emnist`), the GNHK train split (`python -m haller.gnhk download GNHK`,
+checked against `data/gnhk.sha256`),
 and the SeedSigner checkout given in the main README on `PYTHONPATH`. Its
 `preprocess.py` gives the same samples as the version of 17/11/2026 (the later
 changes only return `None` where the earlier code raised `ValueError`, and both

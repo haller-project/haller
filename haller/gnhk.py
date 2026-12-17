@@ -8,15 +8,28 @@ holds the word plus some of its surroundings; then normalized. Several random
 crops are taken per word.
 
     python -m haller.gnhk OUT.npz GNHK_SPLIT_DIR VARIANTS SEED
+    python -m haller.gnhk download GNHK [--mirror DIR] [--offline] [--workers N]
+        The 1,374 files of GNHK (pages .jpg and annotations .json) into GNHK/train
+        and GNHK/test, each checked against data/gnhk.sha256. The official page
+        (https://goodnotes.com/gnhk) no longer offers the download; the files come
+        from the Hugging Face dataset aryaman27/goodnotes-handwritten-dataset at a
+        pinned revision, which holds the same files. About 1.3 GB.
 """
 import argparse
 import json
 import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageOps
 
-from seedsigner.helpers.handwriting.preprocess import INPUT_HEIGHT, MAX_INPUT_WIDTH, locate_word
+from . import sources
+
+HF_DATASET = "aryaman27/goodnotes-handwritten-dataset"
+HF_REVISION = "904297760a9fec813fdc1ecb5f8055cb1ca03550"
+HF_FOLDERS = {"train": "train_data/train", "test": "test_data/test"}
+SHA256_LIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "gnhk.sha256")
 
 
 
@@ -61,7 +74,35 @@ def straighten(page: Image.Image, quad, rng: np.random.Generator, min_letters: i
 
 
 
+def download(a):
+    """Every file of data/gnhk.sha256, from the mirror or from the pinned Hugging Face revision."""
+    todo = []
+    for line in open(SHA256_LIST):
+        digest, name = line.split()
+        split, base = name.split("/")
+        url = f"https://huggingface.co/datasets/{HF_DATASET}/resolve/{HF_REVISION}/{HF_FOLDERS[split]}/{base}"
+        todo.append((url, digest, os.path.join(a.directory, split, base)))
+
+    def one(item):
+        url, digest, target = item
+        return sources.fetch(url, digest, target, "gnhk", "hf-" + HF_REVISION[:7], a.mirror, a.offline)
+
+    with ThreadPoolExecutor(a.workers) as pool:
+        for n, _ in enumerate(pool.map(one, todo), 1):
+            if n % 200 == 0 or n == len(todo):
+                print(f"{n}/{len(todo)} files", flush=True)
+    print(f"GNHK: {len(todo)} files checked in {a.directory}")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "download":
+        d = argparse.ArgumentParser(prog="python -m haller.gnhk download",
+                                    description="download GNHK (CC BY 4.0) and check every file")
+        d.add_argument("directory", help="GNHK directory; train/ and test/ are created in it")
+        d.add_argument("--workers", type=int, default=8, help="parallel downloads (default 8)")
+        sources.add_mirror_argument(d)
+        return download(d.parse_args(sys.argv[2:]))
+    from seedsigner.helpers.handwriting.preprocess import INPUT_HEIGHT, MAX_INPUT_WIDTH, locate_word
     p = argparse.ArgumentParser()
     p.add_argument("out")
     p.add_argument("split_dir")
