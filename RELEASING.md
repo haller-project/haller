@@ -28,8 +28,11 @@ Within the model:
 - `haller-N.M`: change without retraining (calibration, thresholds, corrected
   quantization). The weight files keep the `haller-N-` prefix when they are
   unchanged; a changed file gets a new name only with a new `N`.
-- A published tag is never moved or deleted. A mistake is fixed by a new
-  version.
+- A published tag is never deleted, and as a rule never moved: a mistake is
+  fixed by a new version. One exception happened once: when `haller-2` left
+  pre-release, its tag was moved to the commit with the corrected recipes
+  (same weights, byte for byte), and the original publication keeps the tag
+  `haller-2-pre-release`. Such a move is announced in the release notes.
 - The published weights are always the best ones available; the recipe
   reproduces them, not the reverse.
 
