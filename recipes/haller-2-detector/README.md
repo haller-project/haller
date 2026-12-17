@@ -84,7 +84,7 @@ rebuild the published weights byte for byte.
 | `selection/` | selection bench of step 9: page generator, reading by the published engine, list of its fonts |
 | `fetch_print_fonts.py` | system fonts of the printed text (Debian packages, by SHA-256) |
 | `fetch_card_templates.py` | renders the 25 printed card templates from their sources |
-| `data/card_templates/` | our annotations of the card templates (write boxes, printed text) |
+| `data/card_templates/` | my annotations of the card templates (write boxes, printed text) |
 | `data/photo_supports_train.txt`, `data/photo_cards_train.txt` | photos of the training part of the photo families |
 | `data/photo_inputs.sha256` | manifest of the archive of photos of blank paper and cards |
 | `data/haller-2-detector-float.npz` | float weights of the published student (batch normalization folded) |
@@ -136,7 +136,7 @@ python -c "import numpy as np; d = np.load('$R/EMNIST.npz'); k = d['y'] < 36
 np.savez('$R/emnist_train.npz', x=d['x'][k], y=d['y'][k])"
 # system fonts of the printed text
 python recipes/haller-2-detector/fetch_print_fonts.py $R/print_fonts
-# printed card templates (25 PNG) and our annotations of them
+# printed card templates (25 PNG) and my annotations of them
 mkdir -p $R/templates && cp recipes/haller-2-detector/data/card_templates/*.json $R/templates/
 python recipes/haller-2-detector/fetch_card_templates.py $R/templates/png
 # GNHK (CC BY 4.0): download the train split as described in the main README

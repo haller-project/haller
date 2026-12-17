@@ -109,9 +109,9 @@ Decided on 20/11/2026, for Haller-1 and every later version.
 | Test | photos taken by a SeedSigner camera, and the same pages taken by a phone; photos of participants of the project's handwriting collection (write-a-seed site); images found on the web | no, while the set is in use |
 
 **Why the test set stays private.** Once a test set is public, it ends up,
-directly or through copies, in the training data of later models, ours or
+directly or through copies, in the training data of later models, mine or
 other people's, and stops measuring reading on handwriting the model has not
-seen. Images found on the web are not ours to redistribute in any case.
+seen. Images found on the web are not mine to redistribute in any case.
 
 **What makes the private set checkable.**
 
@@ -125,13 +125,13 @@ seen. Images found on the web are not ours to redistribute in any case.
    are published without the digest changing.
 2. **Evaluation code.** The code that reads the test photos and computes the
    numbers of the model card is published with the release.
-3. **Third-party models.** On request (issue of this repository), we evaluate
+3. **Third-party models.** On request (issue of this repository), I evaluate
    another model on the private set with the same code and publish the
    numbers, with the manifest digest of the set used.
 4. **Replaced sets are published.** When a version uses a new test set, the
    previous set is published, and anyone can check
    it against its manifest (`python -m haller.test_manifest verify`). Only
-   files that may be redistributed are published: our own photos (with the
+   files that may be redistributed are published: my own photos (with the
    agreement of the people who wrote the seeds), participants' photos whose
    consent covers publication; photos sent with an evaluation consent only,
    or with a training consent that did not mention publication, are never

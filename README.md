@@ -32,7 +32,7 @@ version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version
 
 ## Projects using Haller
 
-Independent projects that reuse part of Haller. We have not reviewed or audited them; being listed is not an endorsement. To add a project, open an issue or a pull request.
+Independent projects that reuse part of Haller. I have not reviewed or audited them; being listed is not an endorsement. To add a project, open an issue or a pull request.
 
 | Project | What it uses |
 |---|---|

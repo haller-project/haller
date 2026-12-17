@@ -31,7 +31,7 @@ published engine; section 6 gives the WCC results of the published engine.
 **Fresh pages.** Generated after the weights were frozen, with seeds that
 appear in no earlier set (checked against 74,137 seeds of every earlier
 ground truth). Each engine read them once. Their generators are not
-published, so that nobody, us included, trains on them.
+published, so that nobody, including me, trains on them.
 
 **Test-set photos.** The test set has 90 photos: 70 photos of blank cards of
 other makers with simulated writing composited on them, 19 photos of

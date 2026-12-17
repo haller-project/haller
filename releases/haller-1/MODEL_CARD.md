@@ -135,9 +135,9 @@ writing, hard device photos), exact seeds: capitals 41 of 54, lowercase 21 of
 ### Test set
 
 The real photos of the test benches are kept private while they are in use,
-so that they do not reach the training data of later models, ours or
+so that they do not reach the training data of later models, mine or
 others', and keep measuring reading on unseen handwriting; the web images
-are not ours to redistribute.
+are not mine to redistribute.
 
 | | |
 |---|---|

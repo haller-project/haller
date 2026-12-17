@@ -127,7 +127,7 @@ No font file is redistributed.
 **Printed seed card templates** (detector of both versions): downloaded from
 their sources and rendered by `recipes/haller-2-detector/fetch_card_templates.py`;
 never redistributed. Their makers and terms are listed in
-`recipes/haller-2-detector/data/card_templates.json`. Our annotations of the
+`recipes/haller-2-detector/data/card_templates.json`. My annotations of the
 templates (write boxes, printed text) are in
 `recipes/haller-2-detector/data/card_templates/`. For the reader,
 `data/composed_page_draws.json` holds the geometry of the writing zones of 28 card
