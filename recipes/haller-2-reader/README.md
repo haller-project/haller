@@ -346,7 +346,8 @@ lots. To compare a run with the published reader, evaluate both int16
 readers on your `eval.npz`:
 
 ```bash
-python -m haller.evaluate PUBLISHED/haller-2-reader.npz work/haller-2-reader_q.npz work/eval.npz
+python -m haller.evaluate PUBLISHED/haller-2-reader.npz work/eval.npz
+python -m haller.evaluate work/haller-2-reader_q.npz work/eval.npz
 ```
 
 On the evaluation set built from the lots of the published reader, the
