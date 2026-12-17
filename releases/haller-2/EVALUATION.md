@@ -214,7 +214,7 @@ cores.
 ## 9. Reproducibility of the weights
 
 **Reader** (recipe [`recipes/haller-2-reader`](../../recipes/haller-2-reader/README.md),
-run from scratch on one RTX 3060, 2026-12-14):
+run from scratch on one consumer GPU, 2026-12-14):
 
 | Measure | Recipe | Published | Published reader, 3 training runs with different random seeds |
 |---|---:|---:|---|
@@ -231,7 +231,7 @@ measure reads cropped words; section 5 counts the words of whole scans.
 
 **Detector** (recipe [`recipes/haller-2-detector`](../../recipes/haller-2-detector/README.md),
 six teachers and the student from scratch, without the 15 unpublished photos
-of blank paper and 16 card variants; run on one RTX 3060, 2026-12-16). The
+of blank paper and 16 card variants; run on one consumer GPU, 2026-12-16). The
 full reading uses the published reader and engine; only the detector and its
 height factor change (1.087 measured by the recipe, 0.957 for the published
 detector; the factor only rescales the word crops to the engine's thresholds,

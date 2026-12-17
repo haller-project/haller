@@ -31,14 +31,14 @@ sources (fonts, EMNIST, NIST SD19, GNHK, real-word datasets, Openverse photos)
   -> int16 quantization -> packed with the detector into haller-2.bin
 ```
 
-| Step | Reproduced | Time |
+| Step | Reproduced | Work |
 |---|---|---|
 | Download of the sources (about 12 GB) | exactly (SHA-256) | depends on the network |
-| Synthetic lots | exactly with the pinned versions; a few pixels of a composed-hand strip can differ by one grey level on another processor | about 130 CPU hours |
-| Real-word lots | exactly, except the strips of photos removed from their site since (26 of 334,183) | about 1 CPU hour |
-| Mixture shards | exactly, given the lots (seeded draw) | 12 min, one core |
-| Base reader | same level, not the same bits | 72 min on an RTX 3060 |
-| Haller-2 reader | same level, not the same bits | 10 min on an RTX 3060 |
+| Synthetic lots | exactly with the pinned versions; a few pixels of a composed-hand strip can differ by one grey level on another processor | 2.36 M strips in 19 lots, CPU only, one process per core; the composed hands are the slowest |
+| Real-word lots | exactly, except the strips of photos removed from their site since (26 of 334,183) | 334,183 strips, CPU |
+| Mixture shards | exactly, given the lots (seeded draw) | one CPU core, about 5 GB of memory |
+| Base reader | same level, not the same bits | 78,742 steps (8.4 epochs of 2.4 M strips), one GPU |
+| Haller-2 reader | same level, not the same bits | 2 epochs of 1.2 M strips, one GPU |
 | Quantization of the published float weights | exactly | seconds |
 
 ## Environment
@@ -146,8 +146,8 @@ for the published reader: identical, except 3 pixels of one strip of a
 `lines-composed` lot that differ by one grey level. The original generator
 gives the same 3 pixels on the same machine: floating-point differences
 between processors in the spline interpolation of the composed hands. Such
-differences do not shift the random draws. Generating every lot takes about
-130 CPU hours (composed hands: about 0.3 s per strip).
+differences do not shift the random draws. The lots hold 2.36 M strips in
+all; the composed hands cost the most CPU per strip.
 
 Four lots were also generated whole from the downloaded sources only
 (`--offline`) and give the content digests of `lots.tsv`: `words-fonts-emnist`
@@ -302,7 +302,7 @@ entries `R.*` of the file; update the SHA-256 of `haller-2.bin` in
 
 ## Results
 
-One run of this recipe (lots of the published reader, one RTX 3060 with
+One run of this recipe (lots of the published reader, one consumer GPU with
 12 GB, 2026-12-14) against the published reader, with the same benchmarks:
 
 | Measure | This recipe | Published | Published reader, 3 training runs with different random seeds |
@@ -319,5 +319,5 @@ and of volunteers). The tuning photos are the photos used to choose settings
 of the engine and the published reader; the test photos never served to
 choose anything.
 
-Times on the RTX 3060: base reader 72 min (8.4 epochs of 2.4 M strips),
-Haller-2 reader 10 min, mixture shards 12 min on one CPU core.
+Work of this run: base reader 8.4 epochs of 2.4 M strips, Haller-2 reader
+2 epochs of 1.2 M strips, mixture shards on one CPU core.

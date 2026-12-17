@@ -55,7 +55,7 @@ uv pip install -p venv-data/bin/python numpy==1.26.4 pillow==12.2.0 embit==0.8.0
 Training and quantization: `requirements-lock.txt` (PyTorch 2.15.0 with CUDA
 13.2). The capitals expert was trained with PyTorch 2.11.0 (CUDA 13.0, cuDNN
 9.19), the lowercase expert with PyTorch 2.15.0 (CUDA 13.2, cuDNN 9.26), on an
-NVIDIA RTX 3060.
+NVIDIA GPU.
 
 Inputs, as in the main README: the 287 and 115 fonts (`haller.fonts`, checked
 against `data/fonts.sha256` and `data/fonts_cursive.sha256`), EMNIST

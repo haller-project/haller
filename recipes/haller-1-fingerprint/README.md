@@ -53,9 +53,9 @@ uv pip install -p venv-fp/bin/python numpy==2.5.5 pillow==13.0.0 embit==0.8.0
 Training and quantization, as they were run:
 
 - step 1: PyTorch 2.15.0 (CPU build), numpy 2.5.5, Python 3.12.8, on an
-  x86-64 CPU, 8 threads;
+  x86-64 CPU, multi-threaded;
 - step 2 and quantization: PyTorch 2.11.0 with CUDA 13.0 (cuDNN 9.19),
-  numpy 2.4.4, Python 3.14.0, on an NVIDIA RTX 3060.
+  numpy 2.4.4, Python 3.14.0, on an NVIDIA GPU.
 
 The quantization gives the same file with the versions of
 `requirements-lock.txt` (PyTorch 2.15.0, numpy 2.5.5, Python 3.14.0); see
@@ -176,13 +176,13 @@ of the Haller-1 fingerprint expert:
 - **Quantization** (step 5) of the published float model with h1: the
   shipped file, byte for byte (SHA-256 `b92cca55…`), on the machine that made
   it, with the versions of the original run and with those of
-  `requirements-lock.txt`. On another processor (Intel Xeon, PyTorch 2.15.0
+  `requirements-lock.txt`. On another x86-64 processor (PyTorch 2.15.0
   for the CPU), the calibrated ranges differ in their last bits and the file
   differs; with `--ranges` set to the shipped file, it is the shipped file
   byte for byte. Same behaviour as the word experts (see
   [`recipes/haller-1`](../haller-1/README.md#quantization)).
-- **Training**: steps 3 and 4 run again with `--deterministic` on an RTX
-  3060 (PyTorch 2.11.0, CUDA 13.0), from the published capitals float model
+- **Training**: steps 3 and 4 run again with `--deterministic` on an NVIDIA
+  GPU (PyTorch 2.11.0, CUDA 13.0), from the published capitals float model
   and the original data, then quantized and read by `eval_fingerprint.py`.
   Step 1: loss 1.0939 against 1.0930, words of the simulated strips 95.51 %
   against 95.30 %; step 2: loss 1.0647 against 1.0696, words 94.56 % against
@@ -195,7 +195,7 @@ of the Haller-1 fingerprint expert:
 
 The training is not bit-reproducible as it was run: step 2 used
 `torch.backends.cudnn.benchmark` and the CUDA CTC loss, whose backward pass is
-not deterministic, and step 1 ran on a CPU with 8 threads. The two float
+not deterministic, and step 1 ran multi-threaded on a CPU. The two float
 models are therefore published, and step 5 gives the shipped weights exactly
 from the second one. `haller.train --deterministic` makes new runs
 bit-identical on the same hardware and software; a retrained model reaches

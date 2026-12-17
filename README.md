@@ -332,8 +332,8 @@ the repository root:
 - optionally the names dataset as Parquet files.
 
 Run all commands from the repository root (default paths are relative to it).
-Each generation process takes about 1 GB of memory and 20 minutes per shard of
-50,000 words on a laptop CPU core: the loops below start
+Each generation process needs about 1 GB of memory and one CPU core per shard of
+50,000 words: the loops below start
 one process per shard; with less memory, start them in smaller groups.
 
 #### What can be reproduced
@@ -538,7 +538,7 @@ python -m haller.emuru emuru.npz GNHK/train emuru_raw 7 --bip39 data/bip39_engli
 python -m haller.filter read capitals.npz emuru emuru.npz             # -> emuru_exact.npz
 ```
 
-Generation is about 3 words per second on an RTX 3060; `emuru_raw` keeps the
+Generation runs on a GPU and is the slowest data step; `emuru_raw` keeps the
 generated words per style, so an interrupted run resumes where it stopped (each
 file holds a key of the seed, the word list and the counts: a run with other
 arguments stops on it). The code of the Emuru model is part of haller
@@ -602,11 +602,11 @@ the details and the data. The epoch selected was 10.
 ### Hardware
 
 - Synthetic and real data: CPU, one process per shard.
-- Generated handwriting (Emuru) and training: a single NVIDIA RTX 3060, about
-  5 GB of VRAM; 8 epochs of the capitals expert take about 30 minutes (`train.py` falls
+- Generated handwriting (Emuru) and training: a single consumer GPU with about
+  5 GB of VRAM is enough; the capitals expert trains for 8 epochs (`train.py` falls
   back to the CPU without CUDA, much more slowly).
-- Evaluation after each epoch (quantization and C library, on the CPU): about
-  85 s for the 9,444 strips of the evaluation set with `--eval-processes 2`.
+- Evaluation after each epoch (quantization and C library, on the CPU): the
+  9,444 strips of the evaluation set, spread over `--eval-processes` processes.
   The quantized Haller-1 capitals expert reads 96.32 % of its simulated strips
   and 98.26 % of its real strips (float model: 96.37 % and 98.26 %).
 

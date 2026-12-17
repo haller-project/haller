@@ -6,7 +6,7 @@
 |---|---|
 | Weights | `haller-1-capitals.npz`, `haller-1-lowercase.npz`, `haller-1-detector.npz`, `haller-1-fingerprint.npz` (digests in `weights.sha256`) |
 | Engine | SeedSigner fork, branch `handwritten-seed` as published with this release: `helpers/handwriting/__init__.py` SHA-256 `963e192eff140c40ceeb8934ce1882158921d28cb051d2254c9d485223a5446c`, `detector.py` `3b00fa45a4ce78740eef2881396b56525f619225b81241f35063ee111b962495`, `fingerprint.py` `410234a733ee2fea818534898d5ce9db6c5d20b3a8bcbe6af25a4f9509dc3c00`, `decoder.py` `2c0aaa24ea0a2477e6b29ce2d37ef24f73debb441684e7199145070aa28fdaf7` |
-| Inference | SeedSigner's C library (16-bit integers); benches on x86 (Intel Xeon 8375C, Python 3.12, numpy 2.5, Pillow 13.0), timings on a Raspberry Pi Zero |
+| Inference | SeedSigner's C library (16-bit integers); benches on x86-64 (Python 3.12, numpy 2.5, Pillow 13.0), timings on a Raspberry Pi Zero |
 | Date of the runs | 2026-11-22 |
 
 The benches were run on the engine before the comments of `__init__.py`,

@@ -288,7 +288,7 @@ Each network has a recipe that starts from the official sources:
   activation ranges of the detector) quantize to the published int16 files
   bit for bit.
 - **Training** on a GPU gives networks of the same level, not the same bits.
-- **Reader, rebuilt from scratch with the recipe** (one RTX 3060):
+- **Reader, rebuilt from scratch with the recipe** (one consumer GPU):
   - 1,872 BIP39 words cut from tuning photos, weighted by writing: 93.63 % against 93.49 % for the
     published reader (paired difference +0.14 point, 95 % interval −0.55 to
     +0.85; three training runs of the published reader with different random
@@ -297,7 +297,7 @@ Each network has a recipe that starts from the official sources:
     the 89 files shared with the Haller-1 test set and 8 volunteer photos;
     147 tuning photos; 1,718 simulated pages): 1,415 seeds exact against
     1,417, 0 wrong verified on both.
-- **Detector, rebuilt from scratch with the recipe** (one RTX 3060; six
+- **Detector, rebuilt from scratch with the recipe** (one consumer GPU; six
   teachers, ensemble targets and the student, without the 15 unpublished
   photos of blank paper and 16 card variants):
   - simulated validation pages: word precision / recall 0.8886 / 0.9036
