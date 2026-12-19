@@ -125,8 +125,11 @@ DEFAULTS = dict(
                              # coat; drawn per die type, so all dice of a set match
     dark_gloss=None,         # [p, [lo, hi]]: share p of dark opaque die types given a glossy top (roughness in [lo, hi],
                              # overrides dark_rough_min): highlights and window reflections near the pips
-    dark_value_w=None,       # [w1, ..., w6]: weights of the top value of marbled or glossy dark dice (direct placement);
-                             # None = uniform
+    dark_value_w=None,       # [w1, ..., w6]: weights of the top value of marbled or glossy dark dice and of translucent
+                             # dice (direct placement); None = uniform
+    trans_colour_w=None,     # {colour name: weight}: weights of TRANSLUCENT_COLOURS for translucent dice (missing names
+                             # get weight 0); None = uniform draw
+    trans_dark_pip=0.0,      # share of translucent dice (other than clear and yellow) with black pips instead of white
     edge_frame=None,         # [p, [lo, hi], off]: share p of scenes (direct placement) framed tight: fill in [lo, hi]
                              # and the aim moved by off x the group radius towards a random direction, so that dice
                              # reach the image edges and corners (side faces visible under a wide lens)
@@ -189,12 +192,19 @@ def die_style(r, m, assets):
                           swirl_scale=float(r.uniform(0.8, 3.0)))
         st["pip"]["color"] = contrast_pip(r, col)
     elif kind in ("translucent", "casino"):
-        name, col = TRANSLUCENT_COLOURS[int(r.integers(len(TRANSLUCENT_COLOURS)))]
+        if m["trans_colour_w"] and kind == "translucent":
+            tw = m["trans_colour_w"]
+            name, col = pick_w(r, TRANSLUCENT_COLOURS, [tw.get(c[0], 0.0) for c in TRANSLUCENT_COLOURS])
+        else:
+            name, col = TRANSLUCENT_COLOURS[int(r.integers(len(TRANSLUCENT_COLOURS)))]
         if kind == "casino":
             name, col = pick_w(r, TRANSLUCENT_COLOURS[:4], [0.6, 0.15, 0.15, 0.1])
         st["body"] = dict(kind="translucent", color=col, rough=float(r.uniform(0.01, 0.12)),
                           density=float(r.uniform(*m["translucent_density"])))
         st["pip"]["color"] = [0.9, 0.9, 0.88] if name not in ("clear", "yellow") or r.random() < 0.3 else [0.03] * 3
+        if m["trans_dark_pip"] > 0 and kind == "translucent" and name not in ("clear", "yellow") \
+                and r.random() < m["trans_dark_pip"]:
+            st["pip"]["color"] = [0.03] * 3
         if kind == "casino":
             st["pip"]["radius_frac"] = float(r.uniform(0.15, 0.19))
     elif kind == "wood":
@@ -844,7 +854,7 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
     edge = False
     if places and m["dark_value_w"]:
         for st, pl in zip(styles, places):
-            if st["body"].get("vein") or (m["dark_gloss"] and disp_lum(st["body"]["color"]) < 0.3
+            if st["body"].get("vein") or st["body"]["kind"] == "translucent" or (m["dark_gloss"] and disp_lum(st["body"]["color"]) < 0.3
                                           and st["body"].get("rough", 1.0) < m["dark_gloss"][1][1]):
                 pl["top_value"] = int(pick_w(rm, [1, 2, 3, 4, 5, 6], list(m["dark_value_w"])))
     if places and m["edge_frame"] and rm.random() < m["edge_frame"][0]:
