@@ -113,6 +113,32 @@ CELL_PITCH = None   # set for box templates: letters stamped at a fixed pitch (m
 LETTER_GAP = None   # repeated test word (--text): letter gap in mm, drawn once per plate (model key hodl_gap)
 
 
+def generic_label(lr, font):
+    """A generic maker's label for template plates (no brand name): 1-3 parts among material, product, word range
+    and code; returns (text, font path relative to FONT_DIR)."""
+    mat = ["TITANIUM", "TI GR.2", "GR1 TITANIUM", "AISI 316", "316L", "304 STAINLESS", "INOX 316", "STAINLESS",
+           "SS316", "Ti-6Al-4V"]
+    prod = ["SEED BACKUP", "RECOVERY PHRASE", "MNEMONIC", "WALLET BACKUP", "SEED PLATE", "COLD STORAGE", "BIP-39",
+            "12 WORDS", "24 WORDS", "FIREPROOF", "KEEP SAFE", "SEED WORDS", "PRIVATE"]
+    rng_ = ["WORDS 1-12", "WORDS 13-24", "1-12", "13-24", "PLATE A", "PLATE B", "SHEET 1/2", "SHEET 2/2",
+            "PART 1", "PART 2"]
+    n = int(lr.integers(1, 4))
+    groups = [mat, prod, rng_]
+    order = lr.permutation(3)[:n]
+    parts = [str(lr.choice(groups[g])) for g in order]
+    if lr.random() < 0.25:
+        parts.append(str(lr.choice([f"LOT {int(lr.integers(10, 99))}-{int(lr.integers(100, 999))}",
+                                    f"REV {str(lr.choice(list('ABCD')))}", f"{float(lr.choice([1.0, 1.5, 2.0, 3.0]))}MM"])))
+    if lr.random() < 0.2:
+        parts = [p.title() if not any(c.isdigit() for c in p) else p for p in parts]
+    sep = str(lr.choice(["  ", " - ", " | ", "   "]))
+    if lr.random() < 0.6:
+        font = str(lr.choice(["BarlowCondensed/BarlowCondensed-Medium.ttf", "SairaCondensed/SairaCondensed-Regular.ttf",
+                              "RobotoCondensed/RobotoCondensed[wght].ttf", "OverpassMono/OverpassMono[wght].ttf",
+                              "ShareTechMono/ShareTechMono-Regular.ttf"]))
+    return sep.join(dict.fromkeys(parts)), font
+
+
 def build_layout(words, variant, rng, H, n_cols, font):
     """Character list (char, x_mm, y_mm, word index, kind) with hand spacing; letters never overlap.
 
@@ -128,7 +154,11 @@ def build_layout(words, variant, rng, H, n_cols, font):
     # Gap between the word number and the word; same single draw whatever the model range (twins stay matched).
     # Real plates often stamp the number almost against the word ("8SURFACE").
     num_gap = H * float(np.interp(rng.uniform(0, 1), [0, 1], MODEL.get("num_gap", [0.5, 1.4])))
-    line = H * rng.uniform(1.7, 2.4)
+    # line_pitch [lo, hi]: row pitch in cap heights, mapped from the same single draw (matched twins). Real reader
+    # cuts often hold the rule or the row above or below; the default keeps 1.7-2.4.
+    u_line = rng.uniform(1.7, 2.4)
+    lp = MODEL.get("line_pitch")
+    line = H * (lp[0] + (lp[1] - lp[0]) * (u_line - 1.7) / 0.7 if lp else u_line)
     right_align = rng.random() < 0.6
     digit_w = max(glyph_advance(font, d, H) for d in "0123456789")
     lines = []
@@ -640,9 +670,14 @@ def main():
                 n_cells = max(len(starts), max(len(t) for t in toks) if variant == "short4" else 0)
                 starts = starts + [starts[-1] + CELL_PITCH * (j + 1) for j in range(n_cells - len(starts))]
                 cells_x = [(s0, s0 + CELL_PITCH) for s0 in starts] if per_letter else [(starts[0], starts[-1] + CELL_PITCH)]
+                cj = MODEL.get("cell_jitter", 0.0)
+                jrng = np.random.default_rng([int(a.seed_int or 0) + 7741, wi]) if cj else None
                 for (c0, c1) in cells_x:
-                    dr.rounded_rectangle([(ox + c0) * ppm, (oy + y - pady) * ppm, (ox + c1) * ppm,
-                                          (oy + y + H + pady) * ppm], radius=rad * ppm, outline=230, width=lw)
+                    # cell_jitter: sd of each frame edge in cap heights (laser frames placed by hand on cheap
+                    # templates; identical boxes look artificial). Own stream per word, only when set.
+                    e = jrng.normal(0, cj * H, 4) if cj else np.zeros(4)
+                    dr.rounded_rectangle([(ox + c0 + e[0]) * ppm, (oy + y - pady + e[1]) * ppm, (ox + c1 + e[2]) * ppm,
+                                          (oy + y + H + pady + e[3]) * ppm], radius=rad * ppm, outline=230, width=lw)
         pf = ImageFont.truetype(str(FONT_DIR / "BarlowCondensed/BarlowCondensed-SemiBold.ttf"), int(H * 0.75 * ppm * 1.4))
         for (_, ch, px_, py_) in printed:
             dr.text((px_ * ppm, (py_ + H * 0.25) * ppm - pf.getbbox("1")[1]), ch, fill=240, font=pf)
@@ -673,9 +708,14 @@ def main():
                     parts.append(f"NO. {int(brng.integers(1, 9999)):04d}")
                 text = "  ".join(dict.fromkeys(parts))
             hb = H * brng.uniform(0.6, 1.1)
-            bf = ImageFont.truetype(str(FONT_DIR / str(brng.choice(["BarlowCondensed/BarlowCondensed-SemiBold.ttf",
-                                                                       "SairaCondensed/SairaCondensed-Medium.ttf"]))),
-                                    max(6, int(hb * ppm * 1.35)))
+            bfont = str(brng.choice(["BarlowCondensed/BarlowCondensed-SemiBold.ttf",
+                                     "SairaCondensed/SairaCondensed-Medium.ttf"]))
+            if MODEL.get("brand_label_mix"):
+                # Varied generic labels (the same short label on many plates looks artificial): material,
+                # product, range and code words combined, several fonts. Own
+                # stream, so the draws of brng (size, margin, position) stay those of the twin.
+                text, bfont = generic_label(np.random.default_rng(int(a.seed_int or 0) + 9181), bfont)
+            bf = ImageFont.truetype(str(FONT_DIR / bfont), max(6, int(hb * ppm * 1.35)))
             top = brng.random() < 0.6
             gap_r = max(0.5 * H, (step - H) / 2)      # rule lines or cells reach this far above and below the rows
             ty_top, ty_bot = oy - gap_r - hb * 1.5, oy + th + gap_r + hb * 0.4
