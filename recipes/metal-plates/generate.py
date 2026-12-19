@@ -508,10 +508,15 @@ def model_scene(mr, meta, sc):
     return sc
 
 
-def model_post(mr, pp):
+def model_post(mr, pp, meta=None):
     """Phone-pipeline changes of the model under test, drawn from mr only."""
     if MODEL.get("ev_shift"):
         pp["ev"] = pp["ev"] + float(MODEL["ev_shift"])
+    # Extra exposure on seed-word plates (not HODL test plates): real seed-word plates are photographed with a
+    # bright, often clipped face around the letters (white laser-marked templates, polished faces).
+    ew = MODEL.get("ev_shift_words")
+    if ew and meta is not None and any(str(t).upper() != "HODL" for t in meta.get("tokens", [])):
+        pp["ev"] = pp["ev"] + float(mr.uniform(ew[0], ew[1]))
     return pp
 
 
@@ -628,7 +633,7 @@ def main():
                 sc["props"] = [p for p in sc["props"] if p not in missing]
             (kdir / "scene.json").write_text(json.dumps(sc, indent=1))
             pp = sample_post(r, k)
-            pp = model_post(mr, pp)
+            pp = model_post(mr, pp, meta)
             if MODEL.get("post"):
                 deep_update(pp, MODEL["post"])
             (kdir / "post.json").write_text(json.dumps(pp, indent=1))
