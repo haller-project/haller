@@ -988,6 +988,40 @@ def clutter_object(it):
         bpy.context.collection.objects.link(root)
         o.parent = root
         return root, max(r_, ln / 2) * S
+    if k == "cube":
+        # Pipless cube (game piece, blank die): bevelled box, base on z = 0.
+        a_ = it["size_mm"]
+        bpy.ops.mesh.primitive_cube_add(size=a_ * S)
+        o = bpy.context.active_object
+        o.location.z = a_ * S / 2
+        bv = o.modifiers.new("bv", "BEVEL")
+        bv.width = a_ * it.get("bevel", 0.08) * S
+        bv.segments = 3
+        o.data.materials.append(plastic("cl", it["color"], it.get("rough", 0.4), 0.2))
+        for f in o.data.polygons:
+            f.use_smooth = True
+        root = bpy.data.objects.new("clutter_c", None)
+        bpy.context.collection.objects.link(root)
+        o.parent = root
+        return root, a_ * 0.71 * S
+    if k == "pawn":
+        # Game pawn: a cylinder body and a round head.
+        r_, h_ = it["radius_mm"], it["height_mm"]
+        m = plastic("cl", it["color"], it.get("rough", 0.35), 0.2)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=r_ * S, depth=h_ * 0.6 * S)
+        body = bpy.context.active_object
+        body.location.z = h_ * 0.3 * S
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=r_ * 0.7 * S)
+        head = bpy.context.active_object
+        head.location.z = (h_ * 0.6 + r_ * 0.5) * S
+        root = bpy.data.objects.new("clutter_p", None)
+        bpy.context.collection.objects.link(root)
+        for o in (body, head):
+            o.data.materials.append(m)
+            for f in o.data.polygons:
+                f.use_smooth = True
+            o.parent = root
+        return root, r_ * S
     if k == "cable":
         cu = bpy.data.curves.new("cable", "CURVE")
         cu.dimensions = "3D"
@@ -1030,7 +1064,7 @@ def add_clutter(cfg, sc, cam, dice):
             w = image_to_table(sc, cam, u, v, z0)
             if w is None:
                 break
-            clear = all((Vector((w.x, w.y)) - Vector((p.x, p.y))).length > rad * it.get("overlap", 0.75) + s * 0.9
+            clear = all((Vector((w.x, w.y)) - Vector((p.x, p.y))).length > rad * it.get("overlap", 0.75) + s * it.get("near_gap", 0.9)
                         for p, s in dpos)
             if clear:
                 ok = True

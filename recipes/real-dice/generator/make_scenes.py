@@ -64,6 +64,9 @@ DEFAULTS = dict(
                              # leave the frame, flagged in_frame False); None = camera default (Pi 500, phone 600)
     pip_min_contrast=0.0,    # minimum luminance difference between pip paint and body (gray camera)
     p_print=0.0,             # share of clutter items that are printed distractors (numbered tokens, numeral cards)
+    clutter_near=0.0,        # share of clutter items placed among the dice instead of at the frame edges (image
+                             # position in the central 60 %, at least 1.5 die sizes from every die centre beyond the
+                             # object's own radius): numbered tokens, pipless cubes, pawns, coins
     anti_repeat=False,       # textured surfaces read twice (rotated, offset) and mixed by noise: no visible tiling
     tone_mottle=[0.0, 0.0],  # low-frequency tone variation of textured surfaces (strength range)
     ae_target=None,          # [lo, hi]: auto-exposure target (linear mean, centre-weighted) drawn per scene; None = 0.20
@@ -125,11 +128,16 @@ DEFAULTS = dict(
                              # coat; drawn per die type, so all dice of a set match
     dark_gloss=None,         # [p, [lo, hi]]: share p of dark opaque die types given a glossy top (roughness in [lo, hi],
                              # overrides dark_rough_min): highlights and window reflections near the pips
+    dark_smoky=None,         # [p, [lo, hi]]: share p of dark opaque die types (not marbled) made to look like smoky resin:
+                             # body lifted towards mid grey by g in [lo, hi], broad soft lighter glow (noise bands of
+                             # width 0.08-0.18), glossy coat; drawn per die type
     dark_value_w=None,       # [w1, ..., w6]: weights of the top value of marbled or glossy dark dice and of translucent
                              # dice (direct placement); None = uniform
     trans_colour_w=None,     # {colour name: weight}: weights of TRANSLUCENT_COLOURS for translucent dice (missing names
                              # get weight 0); None = uniform draw
     trans_dark_pip=0.0,      # share of translucent dice (other than clear and yellow) with black pips instead of white
+    trans_tint=None,         # [lo, hi]: translucent dice: the tint is moved towards white by t in [lo, hi] (lighter smoky
+                             # resin: the table shows through); None keeps the colour of TRANSLUCENT_COLOURS
     edge_frame=None,         # [p, [lo, hi], off]: share p of scenes (direct placement) framed tight: fill in [lo, hi]
                              # and the aim moved by off x the group radius towards a random direction, so that dice
                              # reach the image edges and corners (side faces visible under a wide lens)
@@ -199,6 +207,9 @@ def die_style(r, m, assets):
             name, col = TRANSLUCENT_COLOURS[int(r.integers(len(TRANSLUCENT_COLOURS)))]
         if kind == "casino":
             name, col = pick_w(r, TRANSLUCENT_COLOURS[:4], [0.6, 0.15, 0.15, 0.1])
+        if m["trans_tint"] and kind == "translucent":
+            t = float(r.uniform(*m["trans_tint"]))
+            col = [c + t * (1.0 - c) for c in col]
         st["body"] = dict(kind="translucent", color=col, rough=float(r.uniform(0.01, 0.12)),
                           density=float(r.uniform(*m["translucent_density"])))
         st["pip"]["color"] = [0.9, 0.9, 0.88] if name not in ("clear", "yellow") or r.random() < 0.3 else [0.03] * 3
@@ -324,6 +335,17 @@ def vary_style(r, st, m):
                              distortion=float(rd.uniform(0.3, 1.2)), coat=float(rd.uniform(0.1, 0.6)))
         if m["dark_gloss"] and u_g < m["dark_gloss"][0]:
             s["body"]["rough"] = float(rd.uniform(*m["dark_gloss"][1]))
+    if m["dark_smoky"] and s["body"]["kind"] == "opaque" and disp_lum(s["body"]["color"]) < 0.3:
+        rs2 = np.random.default_rng(zlib.crc32(json.dumps(st, sort_keys=True).encode()) ^ 0x5340)
+        if rs2.random() < m["dark_smoky"][0]:
+            b = s["body"]
+            g = float(rs2.uniform(*m["dark_smoky"][1]))
+            b["kind"] = "pearl"
+            b["color"] = [float(c + g * (0.5 - c)) for c in b["color"]]
+            b["color2"] = [float(c + rs2.uniform(0.12, 0.25) * (0.85 - c)) for c in b["color"]]
+            b["vein"] = dict(scale=float(rs2.uniform(0.5, 1.2)), width=float(rs2.uniform(0.08, 0.18)),
+                             distortion=float(rs2.uniform(0.2, 0.6)), coat=float(rs2.uniform(0.4, 0.8)))
+            b["smoky"] = True
     if m["pip_jitter"] > 0:
         s["pip"]["jitter"] = float(m["pip_jitter"] * r.uniform(0.3, 1.0))
     s["pip"]["seed"] = int(r.integers(1 << 30))
@@ -380,11 +402,28 @@ def clutter_items(r, m, assets):
         k = pick_w(r, kinds, kw)
         if m["p_print"] > 0 and r.random() < m["p_print"]:
             k = "token" if r.random() < 0.55 else "numcard"
-        side = int(r.integers(4))
-        t, e = float(r.uniform(0.05, 0.95)), float(r.uniform(-0.12, 0.1))
-        uv = [[e, t], [1 - e, t], [t, e], [t, 1 - e]][side]
+        near = m["clutter_near"] > 0 and r.random() < m["clutter_near"]
+        if near:
+            k = pick_w(r, ["token", "cube", "pawn", "coin"], [0.35, 0.3, 0.25, 0.1])
+            uv = [float(r.uniform(0.2, 0.8)), float(r.uniform(0.2, 0.8))]
+        else:
+            side = int(r.integers(4))
+            t, e = float(r.uniform(0.05, 0.95)), float(r.uniform(-0.12, 0.1))
+            uv = [[e, t], [1 - e, t], [t, e], [t, 1 - e]][side]
         it = dict(kind=k, uv=uv, rot_deg=float(r.uniform(0, 360)))
-        if k == "prop":
+        if near:
+            it["near_gap"] = 1.5
+        if k == "cube":
+            it.update(size_mm=float(r.uniform(8, 20)), bevel=float(r.uniform(0.03, 0.15)), rough=float(r.uniform(0.3, 0.7)),
+                      color=pick_w(r, [[0.55, 0.35, 0.18], [0.85, 0.85, 0.83], [0.03, 0.03, 0.03], [0.6, 0.05, 0.05],
+                                       [0.05, 0.1, 0.5], [0.05, 0.35, 0.08], [0.8, 0.6, 0.05]],
+                                   [0.25, 0.2, 0.15, 0.1, 0.1, 0.1, 0.1]), overlap=1.0)
+        elif k == "pawn":
+            it.update(radius_mm=float(r.uniform(5, 9)), height_mm=float(r.uniform(14, 26)), overlap=1.0,
+                      color=pick_w(r, [[0.6, 0.05, 0.05], [0.05, 0.1, 0.5], [0.05, 0.35, 0.08], [0.8, 0.6, 0.05],
+                                       [0.85, 0.85, 0.83], [0.03, 0.03, 0.03], [0.55, 0.35, 0.18]],
+                                   [0.18, 0.18, 0.16, 0.16, 0.12, 0.1, 0.1]))
+        elif k == "prop":
             names = [p for p in PROP_NAMES if (assets / "props" / p / f"{p}.gltf").exists()]
             nm = names[int(r.integers(len(names)))]
             # Elongated tools: their bounding circle overstates the footprint.
@@ -728,7 +767,7 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
         one_set = n_types == 1
         base_sizes = [s["size_mm"] for s in styles]   # the throw uses the set sizes, so that both models draw alike
         if (m["set_var"] > 0 or m["pip_jitter"] > 0 or m["pip_matte"] or m["body_albedo_max"] or m["pip_gap_min"]
-                or m["dark_rough_min"] or m["dark_marble"] or m["dark_gloss"]):
+                or m["dark_rough_min"] or m["dark_marble"] or m["dark_gloss"] or m["dark_smoky"]):
             styles = [vary_style(rm, st, m) for st in styles]
         body_l = [disp_lum(st["body"]["color"]) for st in styles if st["body"]["kind"] in ("opaque", "pearl")]
         surface, sheet, surf_kind, ok = draw_surface(body_l)
