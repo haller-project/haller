@@ -659,7 +659,15 @@ def main():
         # Laser marking: thin dark rules between rows and columns, printed numbers.
         lm = Image.new("L", (nx, ny), 0)
         dr = ImageDraw.Draw(lm)
-        lw = max(1, int(round(rng.uniform(0.12, 0.3) * ppm)))
+        u_lw = rng.uniform(0.12, 0.3)
+        # template_print {num_size, num_gap, num_dot_p, rule_w}: printed numbers and rules of real templates
+        # (reader error analysis: real grid strips hold the number against the word, "2. YOUR", "7.TITANIUM", and
+        # dark rules; rendered numbers were small, pale and far from the word). rule_w [lo, hi] mm maps the same
+        # single draw; the number draws come from their own stream. Absent: unchanged.
+        tp = MODEL.get("template_print")
+        if tp and tp.get("rule_w"):
+            u_lw = float(np.interp(u_lw, [0.12, 0.3], tp["rule_w"]))
+        lw = max(1, int(round(u_lw * ppm)))
         rows_y = sorted({round(c[2], 3) for c in chars})
         step = rows_y[1] - rows_y[0] if len(rows_y) > 1 else 2 * H
         cells = cells_flag
@@ -700,9 +708,27 @@ def main():
                     e = jrng.normal(0, cj * H, 4) if cj else np.zeros(4)
                     dr.rounded_rectangle([(ox + c0 + e[0]) * ppm, (oy + y - pady + e[1]) * ppm, (ox + c1 + e[2]) * ppm,
                                           (oy + y + H + pady + e[3]) * ppm], radius=rad * ppm, outline=230, width=lw)
-        pf = ImageFont.truetype(str(FONT_DIR / "BarlowCondensed/BarlowCondensed-SemiBold.ttf"), int(H * 0.75 * ppm * 1.4))
-        for (_, ch, px_, py_) in printed:
-            dr.text((px_ * ppm, (py_ + H * 0.25) * ppm - pf.getbbox("1")[1]), ch, fill=240, font=pf)
+        if tp:
+            prng = np.random.default_rng(int(a.seed_int or 0) + 5113)     # own stream: twins stay matched
+            ns = float(prng.uniform(*tp.get("num_size", [0.75, 0.75])))
+            ng = tp.get("num_gap")
+            dot = prng.random() < tp.get("num_dot_p", 0.0)
+            pf = ImageFont.truetype(str(FONT_DIR / "BarlowCondensed/BarlowCondensed-SemiBold.ttf"), int(H * ns * ppm * 1.4))
+            wx0 = {}
+            for (ch, x, y, wi, kind) in chars:
+                if kind == "word":
+                    wx0[wi] = min(wx0.get(wi, x), x)
+            for (wi, ch, px_, py_) in printed:
+                txt = ch + ("." if dot else "")
+                bb = pf.getbbox(txt)
+                if ng and wi in wx0:
+                    # Right edge of the number at num_gap cap heights before the word's first letter.
+                    px_ = ox + wx0[wi] - float(prng.uniform(*ng)) * H - (bb[2] - bb[0]) / ppm
+                dr.text((px_ * ppm - bb[0], (py_ + H * (1 - ns)) * ppm - pf.getbbox("1")[1]), txt, fill=240, font=pf)
+        else:
+            pf = ImageFont.truetype(str(FONT_DIR / "BarlowCondensed/BarlowCondensed-SemiBold.ttf"), int(H * 0.75 * ppm * 1.4))
+            for (_, ch, px_, py_) in printed:
+                dr.text((px_ * ppm, (py_ + H * 0.25) * ppm - pf.getbbox("1")[1]), ch, fill=240, font=pf)
         bp = MODEL.get("brand_p", 0.0)
         brng = np.random.default_rng(int(a.seed_int or 0) + 9173)     # own stream: twins stay matched
         if brng.random() < bp:
