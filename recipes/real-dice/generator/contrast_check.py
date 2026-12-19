@@ -1,7 +1,8 @@
 """Filter of the rendered scenes (contrast floor of the default model): measures, on the rendered
 capture (`<id>.jpg`, converted to gray), for every in-frame die whose top face is visible (top_visible_frac >= 0.8):
 
-  pip  = largest distance between the median of the top face (body) and its 3rd or 97th percentile (the pips);
+  pip  = distance between the median of the top face (body) and its low tail (dark pips) or high tail (light pips;
+         polarity from the batch styles), at a percentile set by the face value (0.5 for 1, 1 for 2, 2 for 3, 3 for 4-6);
   bg   = |median of the top face - median of a ring around the die box| (body against the background).
 
 A scene passes when every measured die has pip >= --pip-min and bg >= --bg-min (gray levels 0-255), and, with 3 dice
@@ -22,12 +23,29 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
-def measure(prefix):
+PIP_PCT = {1: 0.5, 2: 1.0, 3: 2.0}   # tail percentile per face value; 3.0 for 4-6
+
+
+def lum(c):
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def pip_signs(style_dice, values):
+    """-1 when the pips of a die are darker than its body, +1 when lighter (from the scene's batch styles)."""
+    out = []
+    for st, v in zip(style_dice, values):
+        pc = st["one_color"] if v == 1 and st.get("one_color") else st["pip"]["color"]
+        out.append(-1 if lum(pc) < lum(st["body"]["color"]) else 1)
+    return out
+
+
+def measure(prefix, styles=None):
     t = json.load(open(f"{prefix}.truth.json"))
     im = Image.open(f"{prefix}.jpg").convert("L")
     a = np.asarray(im).astype(float)
     sx = im.width / t["capture"][0]
     out = []
+    signs = pip_signs(styles, [d.get("value") for d in t["dice"]]) if styles else None
     for i, d in enumerate(t["dice"]):
         if not d.get("in_frame", True) or d.get("top_visible_frac", 1) < 0.8:
             continue
@@ -39,8 +57,14 @@ def measure(prefix):
         if v.size < 30:
             continue
         body = float(np.median(v))
-        lo, hi = np.percentile(v, [3, 97])
-        pip = max(body - lo, hi - body)
+        # The pips cover a share of the top face that grows with the value: a single pip covers ~1-2 % of it, so the
+        # tail percentile is set from the value (a fixed 3rd percentile missed the 1 face).
+        q = PIP_PCT.get(d.get("value"), 3.0)
+        lo, hi = np.percentile(v, [q, 100 - q])
+        sign = signs[i] if signs and i < len(signs) else 0
+        # Known pip polarity (dark pips on a light body or the reverse): only that tail counts, so a specular
+        # highlight on a light die is not taken for pips.
+        pip = body - lo if sign < 0 else hi - body if sign > 0 else max(body - lo, hi - body)
         x0, y0, x1, y1 = (np.array(d["vis_box"]) * sx).tolist()
         w = max(x1 - x0, y1 - y0)
         X0, Y0 = max(int(x0 - 0.4 * w), 0), max(int(y0 - 0.4 * w), 0)
@@ -63,13 +87,14 @@ def main():
     ap.add_argument("--out")
     a = ap.parse_args()
     rep = {}
-    sizes = {}   # scene id -> die sizes (mm), from the batch files next to the scenes folder
+    sizes, styles = {}, {}   # scene id -> die sizes (mm) and styles, from the batch files next to the scenes folder
     for b in (Path(a.scenes).parent / "batches").glob("*.json"):
         for sc in json.load(open(b))["scenes"]:
             sizes[sc["id"]] = [d["style"]["size_mm"] for d in sc["dice"]]
+            styles[sc["id"]] = [d["style"] for d in sc["dice"]]
     for f in sorted(Path(a.scenes).glob("*.truth.json")):
         sid = f.name[: -len(".truth.json")]
-        dice = measure(str(f.parent / sid))
+        dice = measure(str(f.parent / sid), styles.get(sid))
         ok = all(x["pip"] >= a.pip_min and x["bg"] >= a.bg_min for x in dice)
         t = json.load(open(f))
         pos = np.array([d["pos_mm"][:2] for d in t["dice"]], float)
