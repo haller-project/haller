@@ -193,6 +193,7 @@
     0.3
    ],
    "jitter_mul": 0.7
-  }
+  },
+  "cell_boxes_p_words": 0.05
  }
 }
