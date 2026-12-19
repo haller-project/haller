@@ -380,10 +380,10 @@ def main():
         dx, dy, drot = word_drift[wi]
         jx, jy = rng.normal(0, 0.08 * H * unev), rng.normal(0, 0.12 * H * unev) * MODEL.get("jy_mul", 1.0)
         rot = drot + rng.normal(0, 3.0 * unev) + (rng.choice([-1, 1]) * rng.uniform(4, 9) if rng.random() < 0.05 else 0)
-        D = base_depth * float(np.clip(rng.lognormal(0, 0.22 * unev), 0.45, 1.7))
+        D = base_depth * float(np.clip(rng.lognormal(0, 0.22 * unev * MODEL.get("depth_sd_mul", 1.0)), 0.45, 1.7))   # per-letter strike depth
         if rng.random() < 0.06 * unev * MODEL.get("light_strike_mul", 1.0):   # light strike
             D *= rng.uniform(0.3, 0.55)
-        tilt = hammer_bias + rng.normal(0, 0.45 * unev, 2)
+        tilt = hammer_bias + rng.normal(0, 0.45 * unev * MODEL.get("tilt_sd_mul", 1.0), 2)
         g, off = glyph_mask(font, ch, ppm, H)
         if die_seed is not None:
             g = die_distort(g, ppm, H, die_seed + ord(ch))
@@ -397,7 +397,7 @@ def main():
         g = ndimage.rotate(g, rot, reshape=True, order=1)
         gx, gy = ccx - g.shape[1] / 2 / ppm, ccy - g.shape[0] / 2 / ppm
         strikes = [(0.0, 0.0, 1.0)]
-        if rng.random() < 0.05 * unev:            # double strike / bounce
+        if rng.random() < 0.05 * unev * MODEL.get("double_strike_mul", 1.0):   # double strike / bounce
             strikes.append((rng.normal(0, 0.12), rng.normal(0, 0.12), rng.uniform(0.3, 0.8)))
         for (sx, sy, sf) in strikes:
             pad = int(1.2 * ppm) + 2

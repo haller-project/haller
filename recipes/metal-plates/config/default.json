@@ -126,6 +126,11 @@
   "ss_fill_cut": [
    1.0,
    1.12
+  ],
+  "jy_mul": 0.6,
+  "brand_serial_p": 0.0,
+  "brand_generic_drop": [
+   "MADE IN CHINA"
   ]
  }
 }
