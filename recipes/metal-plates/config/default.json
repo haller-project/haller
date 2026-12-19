@@ -134,6 +134,10 @@
   ],
   "depth_sd_mul": 1.8,
   "tilt_sd_mul": 1.5,
-  "double_strike_mul": 2.0
+  "double_strike_mul": 2.0,
+  "hodl_gap": [
+   0.4,
+   1.4
+  ]
  }
 }
