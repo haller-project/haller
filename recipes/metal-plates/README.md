@@ -218,7 +218,7 @@ y down):
 - Word numbers laser-printed on commercial plates (`commercial` true) are
   marked on the plate, not stamped: they have no entry in `letters`.
 - Letters may fall outside the image when the plate is larger than the
-  frame (`plate fill` up to 115 %): check the quads against `size`.
+  frame (`plate fill` up to 112 %, in 4 % of scenes): check the quads against `size`.
 
 `pack.py` writes `image` (N x H x W uint8) and `label` (N JSON strings).
 
