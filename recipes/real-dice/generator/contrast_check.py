@@ -4,7 +4,8 @@ capture (`<id>.jpg`, converted to gray), for every in-frame die whose top face i
   pip  = distance between the median of the top face (body) and its low tail (dark pips) or high tail (light pips;
          polarity from the batch styles), at a percentile set by the face value (0.5 for 1, 1 for 2, 2 for 3, 3 for 4-6);
   bg   = |median of the top face - median of a ring around the die box, other dice left out| (body against the
-         background).
+         background); --ring-pct takes a higher percentile of the ring instead of the median, which leaves the die's
+         own shadow out.
 
 A scene passes when every measured die has pip >= --pip-min and bg >= --bg-min (gray levels 0-255), and, with 3 dice
 or more, no die rests away from the group: the distance from each die to its nearest neighbour (truth pos_mm) is at
@@ -40,7 +41,7 @@ def pip_signs(style_dice, values):
     return out
 
 
-def measure(prefix, styles=None):
+def measure(prefix, styles=None, ring_pct=50.0):
     t = json.load(open(f"{prefix}.truth.json"))
     im = Image.open(f"{prefix}.jpg").convert("L")
     a = np.asarray(im).astype(float)
@@ -83,7 +84,9 @@ def measure(prefix, styles=None):
         keep = ~inner & (np.asarray(others) == 0)
         if keep.sum() < 0.1 * (~inner).sum():
             keep = ~inner   # die surrounded by others: the old ring
-        bg = float(np.median(ring[keep])) if keep.any() else body
+        # ring_pct 50: median of the ring; a higher percentile measures the surface outside the die's own shadow
+        # (the shadow only darkens the ring).
+        bg = float(np.percentile(ring[keep], ring_pct)) if keep.any() else body
         out.append(dict(die=i, value=d.get("value"), pip=round(pip, 1), bg=round(abs(body - bg), 1)))
     return out
 
@@ -95,6 +98,8 @@ def main():
     ap.add_argument("--bg-min", type=float, default=25)
     ap.add_argument("--straggler", type=float, default=3.5)
     ap.add_argument("--max-tilt", type=float, default=5.0)
+    ap.add_argument("--ring-pct", type=float, default=50.0,
+                    help="percentile of the background ring (50 = median; e.g. 75 leaves the die's own shadow out)")
     ap.add_argument("--out")
     a = ap.parse_args()
     rep = {}
@@ -105,7 +110,7 @@ def main():
             styles[sc["id"]] = [d["style"] for d in sc["dice"]]
     for f in sorted(Path(a.scenes).glob("*.truth.json")):
         sid = f.name[: -len(".truth.json")]
-        dice = measure(str(f.parent / sid), styles.get(sid))
+        dice = measure(str(f.parent / sid), styles.get(sid), a.ring_pct)
         ok = all(x["pip"] >= a.pip_min and x["bg"] >= a.bg_min for x in dice)
         t = json.load(open(f))
         pos = np.array([d["pos_mm"][:2] for d in t["dice"]], float)
@@ -122,7 +127,7 @@ def main():
     n = len(rep)
     k = sum(v["ok"] for v in rep.values())
     if a.out:
-        json.dump(dict(pip_min=a.pip_min, bg_min=a.bg_min, scenes=rep), open(a.out, "w"), indent=0)
+        json.dump(dict(pip_min=a.pip_min, bg_min=a.bg_min, ring_pct=a.ring_pct, scenes=rep), open(a.out, "w"), indent=0)
     print(f"{k}/{n} scenes pass (pip >= {a.pip_min}, bg >= {a.bg_min}); failing: "
           + " ".join(s for s, v in rep.items() if not v["ok"]))
 
