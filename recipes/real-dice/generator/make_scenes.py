@@ -131,11 +131,18 @@ DEFAULTS = dict(
     dark_smoky=None,         # [p, [lo, hi]]: share p of dark opaque die types (not marbled) made to look like smoky resin:
                              # body lifted towards mid grey by g in [lo, hi], broad soft lighter glow (noise bands of
                              # width 0.08-0.18), glossy coat; drawn per die type
+    colour_swirl=None,       # [lo, hi]: pearl dice become swirled resin: broad lighter streaks of the body hue (colour
+                             # x 1.4-2.2, then moved towards white by f in [lo, hi]), glossy coat; None keeps the fine
+                             # pearl mottle
     dark_value_w=None,       # [w1, ..., w6]: weights of the top value of marbled or glossy dark dice and of translucent
                              # dice (direct placement); None = uniform
     trans_colour_w=None,     # {colour name: weight}: weights of TRANSLUCENT_COLOURS for translucent dice (missing names
                              # get weight 0); None = uniform draw
     trans_dark_pip=0.0,      # share of translucent dice (other than clear and yellow) with black pips instead of white
+    trans_scatter=None,      # [lo, hi]: translucent dice: volume scatter density (per cm) added to the absorption (milky
+                             # resin that glows softly); None = clear resin
+    trans_shadow_pass=False, # translucent and casino dice let shadow rays through (tinted): refractive caustics are off,
+                             # so without it the table under the die is unlit and the die reads as black glass
     trans_tint=None,         # [lo, hi]: translucent dice: the tint is moved towards white by t in [lo, hi] (lighter smoky
                              # resin: the table shows through); None keeps the colour of TRANSLUCENT_COLOURS
     edge_frame=None,         # [p, [lo, hi], off]: share p of scenes (direct placement) framed tight: fill in [lo, hi]
@@ -212,6 +219,10 @@ def die_style(r, m, assets):
             col = [c + t * (1.0 - c) for c in col]
         st["body"] = dict(kind="translucent", color=col, rough=float(r.uniform(0.01, 0.12)),
                           density=float(r.uniform(*m["translucent_density"])))
+        if m["trans_scatter"] and kind == "translucent":
+            st["body"]["scatter"] = float(r.uniform(*m["trans_scatter"]))
+        if m["trans_shadow_pass"]:
+            st["body"]["shadow_pass"] = True
         st["pip"]["color"] = [0.9, 0.9, 0.88] if name not in ("clear", "yellow") or r.random() < 0.3 else [0.03] * 3
         if m["trans_dark_pip"] > 0 and kind == "translucent" and name not in ("clear", "yellow") \
                 and r.random() < m["trans_dark_pip"]:
@@ -346,6 +357,16 @@ def vary_style(r, st, m):
             b["vein"] = dict(scale=float(rs2.uniform(0.5, 1.2)), width=float(rs2.uniform(0.08, 0.18)),
                              distortion=float(rs2.uniform(0.2, 0.6)), coat=float(rs2.uniform(0.4, 0.8)))
             b["smoky"] = True
+    if m["colour_swirl"] and s["body"]["kind"] == "pearl" and not s["body"].get("vein"):
+        # Swirled resin dice: deep body colour with broad lighter streaks of the same hue (drawn per die type).
+        rs3 = np.random.default_rng(zlib.crc32(json.dumps(st, sort_keys=True).encode()) ^ 0x5A1E)
+        b = s["body"]
+        f = float(rs3.uniform(*m["colour_swirl"]))
+        k = float(rs3.uniform(1.4, 2.2))
+        b["color2"] = [float(min(1.0, c * k) + f * (0.9 - min(1.0, c * k))) for c in b["color"]]
+        b["vein"] = dict(scale=float(rs3.uniform(0.6, 1.8)), width=float(rs3.uniform(0.08, 0.2)),
+                         distortion=float(rs3.uniform(0.4, 1.5)), coat=float(rs3.uniform(0.3, 0.8)))
+        b["swirl"] = True
     if m["pip_jitter"] > 0:
         s["pip"]["jitter"] = float(m["pip_jitter"] * r.uniform(0.3, 1.0))
     s["pip"]["seed"] = int(r.integers(1 << 30))

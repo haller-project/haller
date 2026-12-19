@@ -236,7 +236,29 @@ def die_materials(st, idx):
         vol = node(nt, "ShaderNodeVolumeAbsorption", (0, -300))
         vol.inputs["Color"].default_value = (*col, 1)
         vol.inputs["Density"].default_value = b.get("density", 1.5)
-        L(vol.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
+        out_vol = vol.outputs["Volume"]
+        if b.get("scatter", 0) > 0:
+            # Milky resin: light scattered inside the body, which then glows softly instead of showing the table.
+            sc = node(nt, "ShaderNodeVolumeScatter", (0, -500))
+            sc.inputs["Color"].default_value = (*[min(1.0, c * 0.5 + 0.5) for c in col], 1)
+            sc.inputs["Density"].default_value = b["scatter"]
+            sc.inputs["Anisotropy"].default_value = 0.3
+            add = node(nt, "ShaderNodeAddShader", (200, -400))
+            L(vol.outputs["Volume"], add.inputs[0])
+            L(sc.outputs["Volume"], add.inputs[1])
+            out_vol = add.outputs["Shader"]
+        L(out_vol, nt.nodes["Material Output"].inputs["Volume"])
+        if b.get("shadow_pass"):
+            # Refractive caustics are off, so the table under a glass die gets no light and is seen black through
+            # it. Shadow rays cross the surface as a tinted transparent shader instead (absorption still applies).
+            lp = node(nt, "ShaderNodeLightPath", (-300, 500))
+            tr = node(nt, "ShaderNodeBsdfTransparent", (0, 400))
+            tr.inputs["Color"].default_value = (*[c ** 0.5 for c in col], 1)
+            mix = node(nt, "ShaderNodeMixShader", (300, 300))
+            L(lp.outputs["Is Shadow Ray"], mix.inputs["Fac"])
+            L(p.outputs["BSDF"], mix.inputs[1])
+            L(tr.outputs["BSDF"], mix.inputs[2])
+            L(mix.outputs["Shader"], nt.nodes["Material Output"].inputs["Surface"])
     elif kind == "wood":
         tc = node(nt, "ShaderNodeTexCoord", (-1200, 0))
         mp = node(nt, "ShaderNodeMapping", (-1000, 0))
