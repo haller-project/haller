@@ -14,7 +14,8 @@ best ones I have so far, not a finished model of real plates (see
 [Known limits](#known-limits)).
 
 Examples made by this recipe with the default settings (`--seed 4242`, scenes 0 to 3, GPU render), as the
-SeedSigner camera sees them:
+SeedSigner camera sees them. The default model changes as I refine it, so a run made today can differ in
+detail from these images:
 
 ![Four generated plates](examples/seedsigner.png)
 
@@ -30,13 +31,15 @@ For each scene:
 - a random valid BIP39 test seed of 12 or 24 words, stamped in full or as
   4-letter prefixes, with word numbers;
 - a plate: size, thickness, corner radius, holes, punch font, letter size
-  (2.5 to 5 mm), hand spacing and alignment, per-letter depth, tilt,
-  rotation and double strikes, burrs and dents, scratches, grime, dust,
-  fingerprints, optional marker paint in the grooves, optional laser-marked
-  grids, boxes and maker's markings;
+  (2.5 to 5 mm), hand spacing and alignment (letter gap within a word, row
+  pitch), per-letter depth, tilt, rotation and double strikes, groove width,
+  burrs and dents, scratches, grime, dust, fingerprints, optional marker
+  paint in the grooves; optional laser-marked template plates (cell boxes,
+  printed word numbers and rules, maker's labels);
 - a scene: metal finish (brushed, milled, bead-blasted, titanium,
-  aluminium), table texture, HDRI room light, optional lamp, window or
-  glare, camera pose and focus;
+  aluminium), table texture, HDRI room light, soft diffuse light, optional
+  lamp, window or glare, glints on glossy groove walls, exposure (with an
+  extra shift for seed-word plates), camera pose and focus;
 - the render, then the phone camera pipeline: chromatic aberration,
   vignetting, lens blur, hand shake, sensor noise, white balance, denoising,
   tone mapping, sharpening, JPEG;
@@ -155,12 +158,24 @@ Model keys change the plate and the scene. Each optional key draws from
 its own random stream, so two configs that differ by one key give twin
 scenes (same seed, plate, framing and light) that differ only by that key.
 The keys are described where they are read: `plate_gen.py` (`MODEL.get`)
-and `generate.py` (`model_scene`, `seedsigner_camera`). The default model
-has no objects on or around the plate (no props, hands or phone shadow),
-soft diffuse light from large sources with no specular hot spot (people
-light their plate well before they scan it), the whole plate in the frame
-in most scenes, light and varied letter contrast, plain cloth, leather or
-concrete surfaces, and fewer tall plates.
+and `generate.py` (`model_scene`, `seedsigner_camera`). The default model is
+the `model` object of `config/default.json`; that file is the reference for
+its keys and values. In broad terms, it covers:
+
+- framing: the whole plate in the frame in most scenes, near face-on, as a
+  SeedSigner user holds it; no objects on or around the plate (no props,
+  hands or phone shadow);
+- light: soft diffuse light from large sources with no specular hot spot
+  (people light their plate well before they scan it), an optional lamp,
+  thin glints on the groove walls for a share of plates, bright exposures
+  (often clipped faces on seed-word plates);
+- plates: hand-stamped plates and, for many full seed-word layouts,
+  laser-marked template plates with printed word numbers next to the words;
+  fewer tall plates; marker paint on a share of plates; no fingerprints;
+- letters: varied depth, tilt and double strikes from letter to letter,
+  wide dark grooves, letters of a seed word set close together, light and
+  varied letter contrast;
+- surfaces: plain cloth, leather or concrete.
 
 ## Outputs and labels
 
