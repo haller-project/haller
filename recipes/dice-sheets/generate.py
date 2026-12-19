@@ -3,6 +3,7 @@
     python recipes/dice-sheets/generate.py stills OUT_DIR --assets ASSETS --seed S --start A --end B
     python recipes/dice-sheets/generate.py pages  OUT_DIR --assets ASSETS --seed S --start A --end B [--chunk 50]
     python recipes/dice-sheets/generate.py crops  OUT_PREFIX --assets ASSETS --seed S --start A --end B [--decoys 0.08]
+        [--appear config/appear.json] [--digit-crop 0.963]
 
 Common options: --config (default config/default.json), --writers (NIST writer list in ASSETS/nist, default
 writers_train.txt; writers_heldout.txt for writers kept out of training), --print-fonts (default ASSETS/print_fonts),
@@ -18,7 +19,8 @@ slice) and gives the same result.
           boxes in detector pixels, labels, scene).
   crops   digit-classifier crops: OUT_PREFIX_<chunk start>.npz with x (N, 32, 32) uint8 gray, y (N,) int8 class (0-9
           the written digit: 1-6 are rolls, 0, 7, 8, 9 decoys written in place of some rolls; 10 "not a digit"),
-          meta (N, 5) int32 (index, layout number, writer kind 0 font / 1 EMNIST / 2 NIST, hard photo, 0).
+          meta (N, 5) int32 (index, layout number, writer kind 0 font / 1 EMNIST / 2 NIST, hard photo, bit mask of the
+          appearances drawn with --appear: 1 marks, 2 struck, 4 marker, 8 faint, 16 ghost).
 
 Rolls hidden in the scene (under a thumb or an object) and rolls whose centre lies outside the still are left out of
 the targets and the crops. A chunk file that already exists is skipped, so a killed run resumes.
@@ -35,6 +37,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "generator"))
 import card     # noqa: E402
+import appearance   # noqa: E402
 import crops as cropmod   # noqa: E402
 import model as rmodel    # noqa: E402
 import sheets   # noqa: E402
@@ -119,6 +122,7 @@ def pages(a, res, m):
 
 def crops(a, res, m):
     res = dict(res, decoys=a.decoys)
+    app = json.load(open(a.appear)) if a.appear else None
     base = a.out[:-4] if a.out.endswith(".npz") else a.out
     os.makedirs(os.path.dirname(base) or ".", exist_ok=True)
     for i0, i1 in chunks(a):
@@ -133,12 +137,16 @@ def crops(a, res, m):
             if not vis:
                 continue
             g = np.asarray(gray, np.uint8)
-            xs, ys, _ = cropmod.sheet_crops(g, [b for b, _ in vis], [v for _, v in vis], [], [], rng)
+            boxes, vals, marks, done = [b for b, _ in vis], [v for _, v in vis], [], 0
+            if app:   # appearances added to the still (appearance.py), own random stream
+                g, vals, marks, done = appearance.apply(g, boxes, vals, np.random.default_rng([a.seed, i, 7802]), app)
+            xs, ys, _ = cropmod.sheet_crops(g, boxes, vals, [], [], rng, digit=a.digit_crop is not None,
+                                            ratio=a.digit_crop or 1.0, marks=marks)
             X += xs
             Y += ys
             lay = sheets.LAYOUTS.index(truth["layout"]) if truth["layout"] in sheets.LAYOUTS else len(sheets.LAYOUTS)
             M += [[i, lay, ["font", "emnist", "nist"].index(truth["writer"]["kind"]),
-                   int(bool(truth["photo"].get("hard"))), 0]] * len(xs)
+                   int(bool(truth["photo"].get("hard"))), done]] * len(xs)
         np.savez_compressed(path + ".tmp.npz", x=np.stack(X), y=np.array(Y, np.int8), meta=np.array(M, np.int32))
         os.replace(path + ".tmp.npz", path)
         print("wrote", path, len(X), flush=True)
@@ -158,6 +166,10 @@ def main():
     ap.add_argument("--wordlist", default=os.path.join(HERE, "..", "..", "data", "bip39_english.txt"))
     ap.add_argument("--decoys", type=float, default=0.08, help="crops: share of rolls written as 0, 7, 8 or 9")
     ap.add_argument("--chunk", type=int, default=50, help="pages, crops: stills per output file")
+    ap.add_argument("--appear", help="crops: appearance configuration (config/appear.json): separators between "
+                    "rolls, struck rolls, marker, faint pencil, video ghosting")
+    ap.add_argument("--digit-crop", type=float, help="crops: cut centred on the digit's ink and scaled to its height "
+                    "(value: ink height over roll height, 0.963 for config/default.json)")
     a = ap.parse_args()
     pf = a.print_fonts or os.path.join(a.assets, "print_fonts")
     card.PRINT_FONTS[:] = [os.path.join(pf, f) for f in card.PRINT_FONT_FILES]

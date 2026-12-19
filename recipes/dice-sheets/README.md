@@ -33,7 +33,7 @@ Everything is synthetic except the handwriting samples and the backgrounds:
 | Path | Role |
 |---|---|
 | `generate.py` | command line: stills with their truth, detector pages, digit crops |
-| `generator/` | the generator: `sheets.py` (writers, paper, layouts, camera), `model.py` (scene, slips, writer changes, configuration keys), `slip.py`, `card.py`, `scene_bg.py` (writing onto a background photo), `crops.py` |
+| `generator/` | the generator: `sheets.py` (writers, paper, layouts, camera), `model.py` (scene, slips, writer changes, configuration keys), `slip.py`, `card.py`, `scene_bg.py` (writing onto a background photo), `crops.py`, `appearance.py` (optional appearances added before the crops are cut) |
 | `config/default.json` | the configuration I use (every key is described at the top of `generator/model.py`) |
 | `backgrounds/` | 42 generated photos of a blank slip (WebP), their slip outline (`index.json`), visible-paper masks, the list of ids in use (`ok.txt`) and the prompt of each one (`prompts.json`) |
 | `make_backgrounds.py` | prompts and generation of new backgrounds |
@@ -93,6 +93,9 @@ $PY recipes/dice-sheets/generate.py stills work/stills --assets $A --seed 1 --en
 # detector pages (50 per file) and digit crops
 $PY recipes/dice-sheets/generate.py pages work/pages --assets $A --seed 9760 --start 0 --end 8000
 $PY recipes/dice-sheets/generate.py crops work/crops/crops --assets $A --seed 9960 --start 0 --end 3000
+# optional (experiment): appearances that the scenes do not draw (separators between rolls, struck rolls,
+# marker, faint pencil, video ghosting), on the shares of config/appear.json
+# $PY recipes/dice-sheets/generate.py crops work/crops/crops_app --assets $A --seed 10060 --start 0 --end 3000 --appear recipes/dice-sheets/config/appear.json
 # evaluation pages written by held-out NIST writers
 $PY recipes/dice-sheets/generate.py pages work/val --assets $A --seed 9860 --end 600 --writers writers_heldout.txt
 ```
