@@ -516,8 +516,34 @@ def model_post(mr, pp, meta=None):
     # bright, often clipped face around the letters (white laser-marked templates, polished faces).
     ew = MODEL.get("ev_shift_words")
     if ew and meta is not None and any(str(t).upper() != "HODL" for t in meta.get("tokens", [])):
-        pp["ev"] = pp["ev"] + float(mr.uniform(ew[0], ew[1]))
+        # ev_shift_words_mul {"blank"|"marker"|"grid": factor}: per plate kind scale of the shift (the draw is kept).
+        mul = MODEL.get("ev_shift_words_mul", {}).get(plate_kind(meta), 1.0)
+        pp["ev"] = pp["ev"] + float(mr.uniform(ew[0], ew[1])) * mul
     return pp
+
+
+def plate_kind(meta):
+    """Plate kind as used for the per-kind comparison with real plates: marker, grid (printed template) or blank."""
+    if meta.get("marker", 0) > 0:
+        return "marker"
+    return "grid" if meta.get("commercial") else "blank"
+
+
+def model_template(tr, meta, sc):
+    """Template face of printed-template plates (template_face: {"gray": [lo, hi], "rough_add": [lo, hi]}).
+
+    Real templates photograph with a bright face that is rarely clipped (bright diffuse surface rather than a
+    specular one). Draws from its own generator tr, only when the key is set and the plate is a template.
+    """
+    tf = MODEL.get("template_face")
+    if not tf or plate_kind(meta) != "grid":
+        return sc
+    g = float(tr.uniform(*tf["gray"]))
+    sc["material"]["base_color"] = [g, g, g * 0.985]
+    ra = tf.get("rough_add")
+    if ra:
+        sc["material"]["roughness"] = min(0.8, sc["material"]["roughness"] + float(tr.uniform(*ra)))
+    return sc
 
 
 def deep_update(d, u):
@@ -620,6 +646,7 @@ def main():
             # Model hooks draw from their own generator: the main stream does not depend on the model keys.
             mr = np.random.default_rng([a.seed, k, 7919])
             sc = model_scene(mr, meta, sc)
+            sc = model_template(np.random.default_rng([a.seed, k, 7937]), meta, sc)
             if MODEL.get("scene"):
                 deep_update(sc, MODEL["scene"])
             if a.res_scale != 1.0:
