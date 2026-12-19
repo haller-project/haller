@@ -378,7 +378,7 @@ def main():
         if wi not in word_drift:
             word_drift[wi] = (rng.normal(0, 0.07 * H), rng.normal(0, 0.05 * H), rng.normal(0, 0.8))
         dx, dy, drot = word_drift[wi]
-        jx, jy = rng.normal(0, 0.08 * H * unev), rng.normal(0, 0.12 * H * unev)
+        jx, jy = rng.normal(0, 0.08 * H * unev), rng.normal(0, 0.12 * H * unev) * MODEL.get("jy_mul", 1.0)
         rot = drot + rng.normal(0, 3.0 * unev) + (rng.choice([-1, 1]) * rng.uniform(4, 9) if rng.random() < 0.05 else 0)
         D = base_depth * float(np.clip(rng.lognormal(0, 0.22 * unev), 0.45, 1.7))
         if rng.random() < 0.06 * unev * MODEL.get("light_strike_mul", 1.0):   # light strike
@@ -636,8 +636,10 @@ def main():
                 # batch or size codes, as on unbranded blanks.
                 gen = ["STAINLESS STEEL", "SS 304", "SS 316L", "TITANIUM", "TITANIUM GR 2", "GRADE 5 TI", "BIP39",
                        "SEED PHRASE", "RECOVERY SEED", "BACKUP", "BIP39 SEED BACKUP", "1/8\"", "3MM", "MADE IN CHINA"]
+                # brand_generic_drop: words removed from the list; brand_serial_p: share of marks with a serial number.
+                gen = [w for w in gen if w not in MODEL.get("brand_generic_drop", [])]
                 parts = [str(brng.choice(gen)) for _ in range(int(brng.integers(1, 3)))]
-                if brng.random() < 0.3:
+                if brng.random() < MODEL.get("brand_serial_p", 0.3):
                     parts.append(f"NO. {int(brng.integers(1, 9999)):04d}")
                 text = "  ".join(dict.fromkeys(parts))
             hb = H * brng.uniform(0.6, 1.1)
