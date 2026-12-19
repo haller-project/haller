@@ -495,6 +495,15 @@ def model_scene(mr, meta, sc):
         sc["material"]["dirt_rough"] = target - sc["material"].get("roughness", 0.25)
         sc["material"]["dirt"] = sc["material"].get("dirt", 0.5) * float(mr.uniform(*gl.get("dirt_mul", [0.0, 0.3])))
         sc["material"]["groove_bump_mul"] = float(gl.get("groove_bump_mul", 0.15))
+        if gl.get("elev_deg") and sc.get("lamp"):
+            # Same soft lamp, lower and off-axis, so that one wall of each groove faces it and the opposite wall
+            # and the floor stay dark (real glints light one wall only).
+            L = sc["lamp"]
+            p0 = np.array(L["pos_mm"], float)
+            d = float(np.linalg.norm(p0))
+            az = math.atan2(p0[1], p0[0])
+            el = math.radians(mr.uniform(*gl["elev_deg"]))
+            L["pos_mm"] = [math.cos(az) * math.cos(el) * d, math.sin(az) * math.cos(el) * d, math.sin(el) * d]
         sc["tags"]["glint"] = True
     return sc
 
