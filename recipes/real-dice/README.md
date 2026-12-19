@@ -8,28 +8,38 @@ images are made in Blender: each die is modelled, laid on the table (or thrown
 with a rigid-body simulation in the wider mix), lit and rendered, then passed
 through a camera model.
 
-The default configuration covers the use I target: generic dice that people
-already own, seen from straight above, gathered near the centre of the frame,
-1 to 12 dice per photo (mostly 5 or 6), with painted pips that contrast
-strongly with the body. About 4 scenes in 10 mix 2 to 5 kinds of dice (colour,
-pip colour, size). Every die lies flat with a uniform top value and a random
-rotation, in a group whose size grows with the number of dice; some dice touch
-their neighbours. The contrast rules (pips against body, body against the
-surface) are applied when the scenes are drawn, so nearly every rendered scene
-is usable. A wider mix (oblique views, translucent, wood and metal
-dice, dice trays, objects around the dice) is available as an option.
+The default model is `config/usage.json`. It covers the use I target: generic
+opaque dice that people already own, with painted pips that contrast strongly
+with the body, gathered near the centre of the frame, 1 to 12 dice per photo
+(mostly 5 or 6). Most views are taken from nearly straight above; a minority
+are slightly oblique, some framings are tight with dice at the image edges,
+and some scenes have small distractors (tokens, cards, pipless cubes, pawns)
+at the frame edges or among the dice, never touching them. Many scenes mix
+several kinds of dice (colour, pip colour, size, marbled, glossy or smoky dark
+bodies). Every die lies flat with a uniform top value and a random rotation,
+in a group whose size grows with the number of dice; some dice touch their
+neighbours. The contrast rules (pips against body, body against the surface)
+are applied when the scenes are drawn, so nearly every rendered scene is
+usable. The model keys and their exact shares are in that file;
+`generator/make_scenes.py` (`DEFAULTS`) documents every key. A wider mix
+(translucent, wood and metal dice, dice trays, thrown dice that can lean,
+everyday objects around the dice) is available with `--model none` or a model
+file of your own.
 
-Examples made by this recipe (seed 11, default model, `--samples 32 --adaptive 0.05`,
-rendered on the CPU, reduced to 648 x 486):
+Examples made by this recipe (seed 11, scenes 0, 2 and 3 of `run_example.sh`, default model,
+GPU render, reduced to 648 x 486). The default model changes as I refine it, so a
+run made today can differ in detail from these images.
 
 | Colour photo (Pi camera scene) | The same scene as the SeedSigner camera captures it |
 |---|---|
-| ![9 white dice on a dark wooden table, colour photo](examples/scene-000002.png) | ![the same 9 dice, grayscale camera capture](examples/scene-000002-capture.png) |
+| ![10 white dice on a dark wooden table, colour photo](examples/scene-000002.png) | ![the same 10 dice, grayscale camera capture](examples/scene-000002-capture.png) |
 
-![3 white dice on a wooden table, phone camera scene](examples/scene-000001.png)
+| A mixed throw of black and white dice, tight framing (Pi camera scene) | 2 black dice, phone camera scene |
+|---|---|
+| ![11 black and white dice on a beige cloth, some at the image edge](examples/scene-000003.png) | ![2 black dice with white pips on a light surface](examples/scene-000000.png) |
 
-Labels of these two scenes: `sequence` 3 2 2 2 5 4 5 6 3 (Pi scene) and 2 2 4
-(phone scene).
+Labels of these scenes: `sequence` 5 1 5 4 5 3 3 4 5 3 (scene 2),
+3 6 1 4 2 3 6 4 4 5 1 (scene 3) and 2 4 (scene 0).
 
 ## What one scene gives
 
