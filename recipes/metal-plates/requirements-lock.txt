@@ -1,0 +1,11 @@
+# Python 3.14 packages of the metal-plate recipe (plate model, phone pipeline, camera model, packing).
+# Blender brings its own Python and numpy: nothing to install there.
+numpy==2.5.5
+pillow==13.0.0
+scipy==1.18.1
+scikit-image==0.26.0
+imageio==2.38.2
+lazy-loader==0.6
+networkx==3.7
+packaging==26.4
+tifffile==2026.12.12

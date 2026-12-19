@@ -1,0 +1,34 @@
+{
+ "version": "2026-11-20",
+ "units": "pixels and 8-bit levels, grayscale at 2592 px on the long side",
+ "targets": {
+  "good": {
+   "blur": 2.4,
+   "noise": 0.499,
+   "noise2": 0.877
+  },
+  "median": {
+   "blur": 3.057,
+   "noise": 0.683,
+   "noise2": 0.908
+  },
+  "poor": {
+   "blur": 3.709,
+   "noise": 0.735,
+   "noise2": 0.978
+  }
+ },
+ "psf": "disk",
+ "jpeg_quality": 85,
+ "noise_note": "noise2 (binned 2x2, after the JPEG of the application) is the target; the full-resolution noise of the degraded photos stays lower than on the Pi",
+ "not_modelled": {
+  "framing": "not simulated here: the scene generator sets the framing",
+  "tone_curve": "Pi contrast (paper vs ink) overlaps the phone range; depends on pen and light more than on the camera",
+  "vignetting": "the radial fit is unstable on cards lying on a dark table; to be measured on the pairs",
+  "distortion": "not measured; the engine straightens the page"
+ },
+ "source": {
+  "photos": 32,
+  "note": "real SeedSigner (OV5647) captures of handwritten pages"
+ }
+}
