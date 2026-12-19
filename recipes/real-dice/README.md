@@ -90,7 +90,7 @@ Per die (`dice`, in creation order; `order` is the rank in `sequence`):
 | `fetch_assets.py`, `data/assets.tsv`, `data/texture_sizes.json` | Poly Haven HDRIs, textures and models (URL and SHA-256 of every file), real texture sizes |
 | `config/usage.json` | default model: top-down views of generic high-contrast dice, including marbled, glossy and smoky dark dice, some tight framings with dice at the image edges, some slightly oblique views, and distractors (numbered tokens, cards, pipless cubes, pawns) at the frame edges or among the dice, never touching them |
 | `generator/make_scenes.py` | draws the scenes from a seed (dice, throw, surface, light, camera); `DEFAULTS` lists every model key |
-| `generator/scene_dice.py` | Blender script: builds the dice, runs the throw, renders the image and the object mask |
+| `generator/scene_dice.py` | Blender script: builds the dice, places them (runs the throw in the wider mix), renders the image and the object mask |
 | `generator/post_dice.py`, `generator/isp_ops.py`, `generator/camera/` | camera chain and labels |
 | `generator/contrast_check.py` | filter of the default model: drops scenes with faint pips, dice on a background of the same tone, a die away from the group, or a tilted die |
 | `generator/qa_montage.py` | one tile per die with its label, to check labels by eye |

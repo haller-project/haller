@@ -13,7 +13,7 @@ most --straggler times the die size. Every die must rest flat: a scene with a di
 tilted more than --max-tilt degrees fails.
 
     python contrast_check.py SCENES_DIR [--pip-min 70] [--bg-min 25] [--straggler 3.5] [--max-tilt 5]
-        [--out REPORT.json]
+        [--ring-pct 50] [--out REPORT.json]
 
 Writes the report (per scene: pass flag and per-die values) and prints the share of scenes that pass.
 """
