@@ -618,20 +618,42 @@ def main():
              + fbm((ny, nx), rng, [ny / 8, ny / 40], [0.02, 0.015]) * MODEL.get("rough_lf_mul", 1.0))
     # rough_lf_mul < 1: weaker plate-scale roughness patches (they reflect the environment as clouds)
     marker_p = a.marker if a.marker is not None else (rng.uniform(0.6, 1.0) if rng.random() < 0.15 else 0.0)
+    # Paired marker study (MODEL "marker_study": {"on": bool, "modes": {"full"|"partial"|"overfilled": weight},
+    # "strength": [lo, hi]}): the same plate with and without blackening. The study draws from its own stream, so the
+    # two sides of a pair keep every other draw; absent key: behaviour and draws unchanged.
+    ms = MODEL.get("marker_study")
+    mrng, mmode = rng, None
+    if ms is not None:
+        mrng = np.random.default_rng([int(a.seed_int or 0), 6151])
+        marker_p = 0.0
+        if ms.get("on"):
+            names = sorted(ms["modes"])
+            w = np.array([ms["modes"][n] for n in names], float)
+            mmode = names[int(mrng.choice(len(names), p=w / w.sum()))]
+            marker_p = float(mrng.uniform(*ms.get("strength", [0.85, 1.0])))
     marker = np.zeros((ny, nx), np.float32)
     if marker_p > 0:
         # Marker fills grooves; most of the top surface wiped clean, leaving faint streaks and patches.
-        streak = np.clip(fbm((ny, nx), rng, [ny / 30, ny / 6], [0.6, 0.6]) + 0.2, 0, 1)
+        streak = np.clip(fbm((ny, nx), mrng, [ny / 30, ny / 6], [0.6, 0.6]) + 0.2, 0, 1)
         # Ink is applied with a felt tip over the letters and wiped: it fills each groove completely and stays
         # in a ragged band 0.05-0.25 mm beyond its edge (wiping does not reach into the burr and dent).
-        over = rng.uniform(0.0, 0.12) * ppm
+        # Study modes: full (clean wipe, few dropouts), partial (many dropouts), overfilled (wide band, grey haze).
+        over = mrng.uniform(*{"full": (0.0, 0.06), "partial": (0.0, 0.08), "overfilled": (0.15, 0.35)}.get(
+            mmode, (0.0, 0.12))) * ppm
         gdist = ndimage.distance_transform_edt(imp < 0.004)
-        rag = fbm((ny, nx), rng, [ny / 300, ny / 80], [0.5, 0.3]) * over * 0.6
+        rag = fbm((ny, nx), mrng, [ny / 300, ny / 80], [0.5, 0.3]) * over * 0.6
         fill = np.clip((over + rag - gdist) / max(1.0, 0.3 * over), 0, 1)
         # Ink left in the groove is patchy: dropouts where the wipe dragged it out or it did not reach.
-        drop = np.clip(fbm((ny, nx), rng, [ppm * 0.6, ppm * 0.2], [1.0, 0.5]) * 1.5 + rng.uniform(0.3, 1.5), 0, 1)
+        drop = np.clip(fbm((ny, nx), mrng, [ppm * 0.6, ppm * 0.2], [1.0, 0.5]) * 1.5 + mrng.uniform(
+            *{"full": (3.5, 4.5), "partial": (-0.2, 0.8), "overfilled": (2.5, 4.0)}.get(mmode, (0.3, 1.5))), 0, 1)
         marker = np.clip(fill * marker_p * drop * (0.85 + 0.15 * streak), 0, 1)
-        marker = np.maximum(marker, np.clip(streak - 0.75, 0, 1) * rng.uniform(0, 0.4))
+        marker = np.maximum(marker, np.clip(streak - 0.75, 0, 1) * mrng.uniform(0, 0.4))
+        if mmode == "overfilled":
+            # Grey haze: a thin film of ink smeared by the wipe around the letters (1-3 mm) and in streaks.
+            reach = mrng.uniform(1.0, 3.0) * ppm
+            film = np.clip(1 - gdist / reach, 0, 1) ** 1.5 * mrng.uniform(0.12, 0.3)
+            film = film * np.clip(0.6 + 0.8 * streak, 0, 1.2)
+            marker = np.maximum(marker, np.clip(film + np.clip(streak - 0.55, 0, 1) * mrng.uniform(0.1, 0.35), 0, 1))
     commercial = commercial or print_nums
     if commercial:
         # Laser marking: thin dark rules between rows and columns, printed numbers.
@@ -735,7 +757,7 @@ def main():
     meta = {"words": words, "tokens": toks, "variant": variant, "n_words": n_words, "font": str(font),
             "cap_height_mm": H, "plate_mm": [Wmm, Hmm], "thickness_mm": thickness, "radius_mm": radius,
             "holes": holes, "base_depth_mm": base_depth, "wall_angle_deg": math.degrees(theta),
-            "marker": marker_p, "commercial": commercial, "die_seed": die_seed, "mesh_ppm": mesh.shape[1] / Wmm, "map_ppm": ppm, "letters": boxes,
+            "marker": marker_p, **({"marker_mode": mmode} if ms is not None else {}), "commercial": commercial, "die_seed": die_seed, "mesh_ppm": mesh.shape[1] / Wmm, "map_ppm": ppm, "letters": boxes,
             "fingerprints": int(fp.max() > 0), "groove_w": groove_w, "prof_p": prof_p, "burr_amp": burr_amp,
             "burr_w": burr_w, "wear": wear, "unevenness": unev, "grime": grime_amt}
     (out / "plate.json").write_text(json.dumps(meta, indent=1))
