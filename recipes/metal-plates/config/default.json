@@ -131,6 +131,9 @@
   "brand_serial_p": 0.0,
   "brand_generic_drop": [
    "MADE IN CHINA"
-  ]
+  ],
+  "depth_sd_mul": 1.8,
+  "tilt_sd_mul": 1.5,
+  "double_strike_mul": 2.0
  }
 }
