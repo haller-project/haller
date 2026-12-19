@@ -260,7 +260,14 @@ def seedsigner_camera(r, meta, sc):
     res = [1944, 2592] if portrait else [2592, 1944]
     sensor, focal = (2.74 if portrait else 3.76), 3.6
     f_lo, f_hi = MODEL.get("ss_fill", [0.55, 0.95])     # > 1: the plate is cut by the frame (close captures)
-    fill = f_lo + (f_hi - f_lo) * r.uniform(0.0, 1.0)
+    u = r.uniform(0.0, 1.0)
+    fill = f_lo + (f_hi - f_lo) * u
+    cut_p = MODEL.get("ss_fill_cut_p")
+    if cut_p:
+        # Users frame their whole plate: ss_fill stays below 1 and only a share cut_p of the scenes is cut by the
+        # frame edge (fill in ss_fill_cut). The same draw u is reused, so the scene stream stays aligned.
+        c_lo, c_hi = MODEL.get("ss_fill_cut", [1.0, 1.12])
+        fill = c_lo + (c_hi - c_lo) * u / cut_p if u < cut_p else f_lo + (f_hi - f_lo) * (u - cut_p) / (1 - cut_p)
     span = max(Wmm, Hmm * res[0] / res[1])
     dist = float(np.clip(span / fill * focal / sensor, 100, 380))
     th = math.radians(rot)
@@ -413,6 +420,26 @@ def model_scene(mr, meta, sc):
         for key in ("lamp", "window"):
             if sc.get(key):
                 sc[key]["kelvin"] = kv
+    sl = MODEL.get("soft_light")
+    if sl:
+        # Even, diffuse light: users make sure the plate is well lit when they scan it. Every lamp becomes a large
+        # disk source (no spot cone) placed high above the plate, and the room fill is raised back, so that there is
+        # no hot spot and only a gentle falloff across the plate. The irradiance at the plate is kept.
+        for key in ("lamp",):
+            L = sc.get(key)
+            if not L:
+                continue
+            p0 = np.array(L["pos_mm"], float)
+            d0 = float(np.linalg.norm(p0))
+            az = math.atan2(p0[1], p0[0])
+            el = math.radians(mr.uniform(*sl.get("elev_deg", [55, 85])))
+            d = float(mr.uniform(*sl.get("dist_mm", [500, 1000])))
+            L["pos_mm"] = [math.cos(az) * math.cos(el) * d, math.sin(az) * math.cos(el) * d, math.sin(el) * d]
+            L["size_mm"] = float(mr.uniform(*sl.get("size_mm", [400, 1000])))
+            L["spot"] = False
+            L["power_w"] *= (d / d0) ** 2
+        if sc.get("lamp") or sc.get("window"):
+            sc["world"]["strength"] *= float(mr.uniform(*sl.get("fill_mul", [1.5, 2.5])))
     if MODEL.get("material"):
         for k_, v_ in MODEL["material"].items():
             if isinstance(v_, list) and len(v_) == 2:
