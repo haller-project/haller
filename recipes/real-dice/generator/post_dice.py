@@ -91,9 +91,7 @@ def isp(img, p):
     gain = np.power(np.clip(Ybig / 0.2, 0.05, 20), -lift * 0.5)
     img = Y[..., None] * gain[..., None] + C * gain[..., None]
     out = mp.tone(np.clip(img, 0, None))
-    ly = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    t = np.clip((np.clip(img, 0, None).max(-1) - 0.75) / 0.5, 0, 1)[..., None]
-    out = out * (1 - t) + np.maximum(out.max(-1, keepdims=True), ly[..., None]) * t
+    out = mp.highlight(out, img, p.get("highlight_drive", "max"))
     out = mp.srgb(out)
     if p.get("contrast", 1.0) != 1.0:
         # Camera tone curve with more contrast (phone and Pi ISPs stretch mid-tones, clip whites and blacks).
@@ -211,6 +209,8 @@ def process(prefix, level_mode, keep_exr):
             ip["shake_px"] = 0.0
     if t["camera"].get("ae_target"):
         ip["ae_target"] = t["camera"]["ae_target"]   # model option, drawn in the recipe (make_scenes.py)
+    if t["camera"].get("highlight_drive"):
+        ip["highlight_drive"] = t["camera"]["highlight_drive"]   # model option; "max" (earlier lots) when absent
     for k in ("contrast", "contrast_pivot"):
         if t["camera"].get(k):
             ip[k] = t["camera"][k]

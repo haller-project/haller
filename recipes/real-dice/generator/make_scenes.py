@@ -27,7 +27,6 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_MODEL = HERE.parent / "config" / "usage.json"
-SAMPLES = [256, 0.02]   # Cycles samples and adaptive threshold written into each scene (--samples, --adaptive)
 
 DEFAULTS = dict(
     n_dice=[3, 12],
@@ -92,6 +91,14 @@ DEFAULTS = dict(
     min_dist_mm=None,        # camera distance floor in mm (default 100; lower for 1-3 small dice)
     body_rough=None,         # [lo, hi]: roughness of opaque/pearl bodies (default 0.12-0.45; glossy tops seen from
                              # straight above mirror the light and lose their pips)
+    mix_types=None,          # [lo, hi]: mixed throws hold k distinct die types, k drawn in [lo, min(n, hi)]; types differ
+                             # in body colour, pip colour or size (2 mm steps); None = earlier draw (k in [2, min(n, 4)]
+                             # 60 % of the time, else k = n, types not forced apart)
+    samples=256,             # Cycles samples per pixel
+    adaptive=0.02,           # Cycles adaptive sampling threshold
+    highlight_drive=None,    # channel that drives the ISP blend of highlights to white: "max" (default of the shared
+                             # ISP; lit red bodies turn white), "min" (all channels must saturate, as on a sensor) or
+                             # "lum"; None = "max"
 )
 
 OPAQUE_COLOURS = [
@@ -452,12 +459,26 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
     if r.random() < m["p_one_set"] or n < 2:
         st = die_style(r, m, assets)
         styles = [st] * n
+    elif m["mix_types"]:
+        k = int(r.integers(m["mix_types"][0], max(m["mix_types"][0], min(n, m["mix_types"][1])) + 1))
+        base, seen = [], set()
+        for _ in range(k):
+            for _try in range(30):
+                st = die_style(r, m, assets)
+                key = (st["colour_tag"], tuple(round(c, 1) for c in st["pip"]["color"]), round(st["size_mm"] / 2))
+                if key not in seen:
+                    break
+            seen.add(key)
+            base.append(st)
+        styles = [base[i % k] for i in range(n)]
+        r.shuffle(styles)
     else:
         k = int(r.integers(2, min(n, 4) + 1)) if r.random() < 0.6 else n
         base = [die_style(r, m, assets) for _ in range(k)]
         styles = [base[i % k] for i in range(n)]
         r.shuffle(styles)
-    one_set = len({id(s) for s in styles}) == 1
+    n_types = len({id(s) for s in styles})
+    one_set = n_types == 1
     base_sizes = [s["size_mm"] for s in styles]   # the throw uses the set sizes, so that both models draw alike
     if m["set_var"] > 0 or m["pip_jitter"] > 0 or m["pip_matte"] or m["body_albedo_max"]:
         styles = [vary_style(rm, st, m) for st in styles]
@@ -567,6 +588,8 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
         cam["p_shake"] = float(m["p_shake"])
     if m["min_dist_mm"]:
         cam["min_dist_mm"] = float(m["min_dist_mm"])
+    if m["highlight_drive"]:
+        cam["highlight_drive"] = m["highlight_drive"]
     if m["max_dist_mm"]:
         cam["max_dist_mm"] = min(cam["max_dist_mm"], float(m["max_dist_mm"]))
     if closeup:
@@ -592,12 +615,13 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
             q = rc.normal(0, 1, 4)
             d["quat"] = [float(x) for x in q / np.linalg.norm(q)]
     sid = f"{idx:06d}"
-    return dict(id=sid, out=str(out_dir / "scenes" / sid), res=[w, h], samples=SAMPLES[0], adaptive=SAMPLES[1], denoise=True,
+    return dict(id=sid, out=str(out_dir / "scenes" / sid), res=[w, h], samples=int(m["samples"]), adaptive=float(m["adaptive"]),
+                denoise=True,
                 dice=[dict(style=s, drop=d, mass_g=float((s["size_mm"] / 16) ** 3 * (8 if s["body"]["kind"] == "metal"
                                                                                        else 1.2) * 3.4))
                       for s, d in zip(styles, drops)],
                 phys=phys, cock=cock, lamp2=lamp2, clutter=clutter, surface=surface, sheet=sheet, tray=tray, world=world, lamp=lamp, occluder=occ, camera=cam,
-                tags=dict(n=n, closeup=closeup, elev=round(cam["elev_deg"]), surface=surf_kind, clutter=len(clutter), fill=lamp2 is not None, drop=dropped, phone=phone, one_set=one_set,
+                tags=dict(n=n, closeup=closeup, elev=round(cam["elev_deg"]), surface=surf_kind, clutter=len(clutter), fill=lamp2 is not None, drop=dropped, phone=phone, one_set=one_set, n_types=n_types,
                           kinds=sorted({s["kind_tag"] for s in styles}), lamp=None if not lamp else
                           ("window" if "rect_mm" in lamp else ("hard" if lamp["size_mm"] < 40 else "soft"))))
 
@@ -627,11 +651,11 @@ def main():
                     help="JSON model (overrides of DEFAULTS); 'none' for DEFAULTS alone (default: config/usage.json)")
     ap.add_argument("--res", default="1296x972", help="render resolution (half of the 2592 x 1944 Pi still)")
     ap.add_argument("--camera", default="mix", choices=["pi", "phone", "mix"])
-    ap.add_argument("--samples", type=int, default=256, help="Cycles samples per pixel")
-    ap.add_argument("--adaptive", type=float, default=0.02, help="Cycles adaptive sampling threshold")
+    ap.add_argument("--samples", type=int, default=None, help="Cycles samples per pixel (default: model, else 256)")
+    ap.add_argument("--adaptive", type=float, default=None,
+                    help="Cycles adaptive sampling threshold (default: model, else 0.02)")
     ap.add_argument("--absolute", action="store_true", help="write absolute paths in the batches")
     a = ap.parse_args()
-    SAMPLES[:] = [a.samples, a.adaptive]
     m = dict(DEFAULTS)
     if a.model and a.model != "none":
         extra = json.load(open(a.model))
@@ -639,6 +663,10 @@ def main():
         if unknown:
             raise SystemExit(f"{a.model}: unknown model keys {unknown}")
         m.update(extra)
+    if a.samples is not None:
+        m["samples"] = a.samples
+    if a.adaptive is not None:
+        m["adaptive"] = a.adaptive
     out = Path(a.out).resolve()
     (out / "batches").mkdir(parents=True, exist_ok=True)
     (out / "scenes").mkdir(parents=True, exist_ok=True)

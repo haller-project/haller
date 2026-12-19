@@ -50,6 +50,19 @@ def tone(x, shoulder=0.85):
     return y + 0.08 * np.sin(2 * math.pi * y) * y * (1 - y) * 2
 
 
+def highlight(out, img, drive="max"):
+    """Blend highlights towards white as channels saturate (sensor clipping), no coloured rims. drive selects the
+    channel measure that starts the blend: "max" (largest channel; a saturated colour such as a lit red body turns
+    white), "min" (smallest channel: every channel must saturate, as on a sensor, so a lit red stays red) or "lum"
+    (luminance)."""
+    x = np.clip(img, 0, None)
+    v = x.max(-1) if drive == "max" else x.min(-1) if drive == "min" else x @ np.array([0.2126, 0.7152, 0.0722],
+                                                                                         np.float32)
+    ly = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    t = np.clip((v - 0.75) / 0.5, 0, 1)[..., None]
+    return out * (1 - t) + np.maximum(out.max(-1, keepdims=True), ly[..., None]) * t
+
+
 def srgb(x):
     x = np.clip(x, 0, 1)
     return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
@@ -120,9 +133,7 @@ def main():
     img = (Y2[..., None] + C * gain[..., None])
     out = tone(np.clip(img, 0, None))
     # Highlights desaturate towards white as channels saturate (sensor clipping), no coloured rims.
-    ly = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    t = np.clip((np.clip(img, 0, None).max(-1) - 0.75) / 0.5, 0, 1)[..., None]
-    out = out * (1 - t) + np.maximum(out.max(-1, keepdims=True), ly[..., None]) * t
+    out = highlight(out, img, p.get("highlight_drive", "max"))
     out = srgb(out)
     # Sharpening on the display-referred luminance (halo-producing unsharp mask).
     sh = p.get("sharpen", 0.8)
