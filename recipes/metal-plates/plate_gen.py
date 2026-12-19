@@ -149,8 +149,9 @@ def build_layout(words, variant, rng, H, n_cols, font):
                 x += CELL_PITCH
             else:
                 items.append((ch, x, "word"))
-                # hodl_gap: the plate's wider letter gap keeps the per-letter jitter of g_ (no extra draw).
-                x += glyph_advance(font, ch, H) + (LETTER_GAP * g_ / gap if LETTER_GAP else g_)
+                # hodl_gap: the plate's wider letter gap with half the relative jitter of g_ (no extra draw;
+                # letters spread over a template field are spaced more evenly than the full jitter at that gap).
+                x += glyph_advance(font, ch, H) + (LETTER_GAP * (1 + 0.5 * (g_ / gap - 1)) if LETTER_GAP else g_)
         lines.append((items, x - gap))
     gutter = H * rng.uniform(1.2, 3.0)
     chars = []
