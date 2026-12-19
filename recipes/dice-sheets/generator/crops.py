@@ -36,7 +36,7 @@ def ink_box(gray, cx, cy, h, thr=0.4):
     """Ink of the digit at (cx, cy): bounding box (x0, y0, x1, y1) of the ink components that make the digit nearest
     the centre, and the mask of the other ink of the analysis window (neighbours, marks), or None when the digit
     cannot be isolated. Window 4 h square; ink = darker than the paper (90th percentile) by more than thr of the
-    window's range (at least 20 gray levels); straight runs across 85 % of the window (ruling, grid) removed;
+    window's range (at least 20 gray levels); straight runs over 55 % of the window (ruling, grid, slightly tilted) removed;
     strokes joined by a dilation of h / 16. The digit is the component with the most ink within 0.3 h of the centre,
     plus small components (less than 0.6 of its height) above or below it that share its columns, within 0.2 h (a
     detached bar of a 5, a broken pencil stroke). None when that component reaches the window's edge (ink tangled
@@ -53,10 +53,10 @@ def ink_box(gray, cx, cy, h, thr=0.4):
     if bg - ink < 20:
         return None
     m = ((bg - win) / (bg - ink) > thr).astype(np.uint8)
-    L = int(0.85 * min(m.shape))
-    lines = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((1, L), np.uint8)) | \
-        cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((L, 1), np.uint8))
-    m = m & (1 - lines)
+    L = int(0.55 * min(m.shape))   # straight runs over 0.55 of the window (2.2 h), tilted lines caught by a 3-px thickening
+    lh = cv2.morphologyEx(cv2.dilate(m, np.ones((3, 1), np.uint8)), cv2.MORPH_OPEN, np.ones((1, L), np.uint8))
+    lv = cv2.morphologyEx(cv2.dilate(m, np.ones((1, 3), np.uint8)), cv2.MORPH_OPEN, np.ones((L, 1), np.uint8))
+    m = m & (1 - (lh | lv))
     k = max(1, int(round(h / 16)))
     md = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
     n, lab, st, _ = cv2.connectedComponentsWithStats(md, connectivity=8)
