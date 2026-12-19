@@ -120,6 +120,16 @@ DEFAULTS = dict(
                              # or light grey tablecloths, light surfaces for dark dice); None keeps FELTS alone
     dark_rough_min=None,     # roughness floor of dark bodies (display luminance < 0.3): glossy black tops seen from
                              # straight above mirror the sky or a lamp and read grey
+    dark_marble=None,        # [p, [lo, hi]]: share p of dark opaque die types (display luminance < 0.3) made marbled:
+                             # soft lighter veins (vein colour = body + f x (0.75 - body), f in [lo, hi]) and a clear
+                             # coat; drawn per die type, so all dice of a set match
+    dark_gloss=None,         # [p, [lo, hi]]: share p of dark opaque die types given a glossy top (roughness in [lo, hi],
+                             # overrides dark_rough_min): highlights and window reflections near the pips
+    dark_value_w=None,       # [w1, ..., w6]: weights of the top value of marbled or glossy dark dice (direct placement);
+                             # None = uniform
+    edge_frame=None,         # [p, [lo, hi], off]: share p of scenes (direct placement) framed tight: fill in [lo, hi]
+                             # and the aim moved by off x the group radius towards a random direction, so that dice
+                             # reach the image edges and corners (side faces visible under a wide lens)
 )
 
 OPAQUE_COLOURS = [
@@ -291,6 +301,19 @@ def vary_style(r, st, m):
         contrast_fix(s, m["pip_gap_min"])
     if m["dark_rough_min"] and s["body"]["kind"] in ("opaque", "pearl") and disp_lum(s["body"]["color"]) < 0.3:
         s["body"]["rough"] = float(max(s["body"]["rough"], m["dark_rough_min"]))
+    if (m["dark_marble"] or m["dark_gloss"]) and s["body"]["kind"] == "opaque" and disp_lum(s["body"]["color"]) < 0.3:
+        # Drawn from the base style (same for every die of a set), not from r.
+        rd = np.random.default_rng(zlib.crc32(json.dumps(st, sort_keys=True).encode()) ^ 0x5EED)
+        u_m, u_g = rd.random(), rd.random()
+        if m["dark_marble"] and u_m < m["dark_marble"][0]:
+            b = s["body"]
+            f = float(rd.uniform(*m["dark_marble"][1]))
+            b["kind"] = "pearl"
+            b["color2"] = [float(c + f * (0.75 - c)) for c in b["color"]]
+            b["vein"] = dict(scale=float(rd.uniform(0.8, 2.5)), width=float(rd.uniform(0.05, 0.15)),
+                             distortion=float(rd.uniform(0.3, 1.2)), coat=float(rd.uniform(0.1, 0.6)))
+        if m["dark_gloss"] and u_g < m["dark_gloss"][0]:
+            s["body"]["rough"] = float(rd.uniform(*m["dark_gloss"][1]))
     if m["pip_jitter"] > 0:
         s["pip"]["jitter"] = float(m["pip_jitter"] * r.uniform(0.3, 1.0))
     s["pip"]["seed"] = int(r.integers(1 << 30))
@@ -695,7 +718,7 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
         one_set = n_types == 1
         base_sizes = [s["size_mm"] for s in styles]   # the throw uses the set sizes, so that both models draw alike
         if (m["set_var"] > 0 or m["pip_jitter"] > 0 or m["pip_matte"] or m["body_albedo_max"] or m["pip_gap_min"]
-                or m["dark_rough_min"]):
+                or m["dark_rough_min"] or m["dark_marble"] or m["dark_gloss"]):
             styles = [vary_style(rm, st, m) for st in styles]
         body_l = [disp_lum(st["body"]["color"]) for st in styles if st["body"]["kind"] in ("opaque", "pearl")]
         surface, sheet, surf_kind, ok = draw_surface(body_l)
@@ -818,6 +841,19 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
                 sheet["off_mm"] = [0.0, 0.0]
             if not fits():
                 sheet["size_mm"] = [420.0, 297.0]
+    edge = False
+    if places and m["dark_value_w"]:
+        for st, pl in zip(styles, places):
+            if st["body"].get("vein") or (m["dark_gloss"] and disp_lum(st["body"]["color"]) < 0.3
+                                          and st["body"].get("rough", 1.0) < m["dark_gloss"][1][1]):
+                pl["top_value"] = int(pick_w(rm, [1, 2, 3, 4, 5, 6], list(m["dark_value_w"])))
+    if places and m["edge_frame"] and rm.random() < m["edge_frame"][0]:
+        edge = True
+        pos = np.array([pl["pos_mm"] for pl in places])
+        rad = float(np.hypot(*(pos - pos.mean(0)).T).max()) + max(s["size_mm"] for s in styles) / 2
+        t = float(rm.uniform(0, 2 * math.pi))
+        k = float(rm.uniform(0.3, 1.0)) * m["edge_frame"][2] * rad
+        cam.update(fill=float(rm.uniform(*m["edge_frame"][1])), aim_err_mm=[k * math.cos(t), k * math.sin(t)])
     if m["clip_guard"]:
         cam["clip_guard"] = float(m["clip_guard"])
     sid = f"{idx:06d}"
@@ -828,7 +864,7 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
                       for s, d in zip(styles, drops)],
                 phys=phys, cock=cock, lamp2=lamp2, clutter=clutter, surface=surface, sheet=sheet, tray=tray, world=world, lamp=lamp, occluder=occ, camera=cam,
                 tags=dict(n=n, closeup=closeup, elev=round(cam["elev_deg"]), surface=surf_kind, clutter=len(clutter), fill=lamp2 is not None, drop=dropped, phone=phone, one_set=one_set, n_types=n_types,
-                          placement=m["placement"], type_redraws=redraws, bg_rule_ok=ok,
+                          placement=m["placement"], type_redraws=redraws, bg_rule_ok=ok, edge_frame=edge,
                           kinds=sorted({s["kind_tag"] for s in styles}), lamp=None if not lamp else
                           ("window" if "rect_mm" in lamp else ("hard" if lamp["size_mm"] < 40 else "soft"))))
 

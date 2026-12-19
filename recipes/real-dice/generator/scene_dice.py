@@ -211,14 +211,22 @@ def die_materials(st, idx):
         p.inputs["Base Color"].default_value = (*col, 1)
         p.inputs["Subsurface Weight"].default_value = 0.3
         p.inputs["Subsurface Scale"].default_value = 0.6
-        p.inputs["Coat Weight"].default_value = 0.6
+        p.inputs["Coat Weight"].default_value = b["vein"]["coat"] if b.get("vein") else 0.6
         nz = node(nt, "ShaderNodeTexNoise", (-900, 300))
-        nz.inputs["Scale"].default_value = b.get("swirl_scale", 1.5)
-        nz.inputs["Detail"].default_value = 3.0
-        nz.inputs["Distortion"].default_value = 2.0
+        vein = b.get("vein")
+        nz.inputs["Scale"].default_value = vein["scale"] if vein else b.get("swirl_scale", 1.5)
+        nz.inputs["Detail"].default_value = 2.0 if vein else 3.0
+        nz.inputs["Distortion"].default_value = vein["distortion"] if vein else 2.0
         ramp = node(nt, "ShaderNodeValToRGB", (-600, 300))
         ramp.color_ramp.elements[0].color = (*col, 1)
         ramp.color_ramp.elements[1].color = (*b.get("color2", [min(1, c * 1.6 + 0.1) for c in col]), 1)
+        if vein:
+            # Marble: soft lighter bands where the noise crosses 0.5, body colour elsewhere.
+            w = vein["width"]
+            e = ramp.color_ramp.elements
+            e[0].position, e[1].position = 0.5 - w, 0.5
+            e3 = e.new(0.5 + w)
+            e3.color = (*col, 1)
         L(nz.outputs["Fac"], ramp.inputs["Fac"])
         L(ramp.outputs["Color"], p.inputs["Base Color"])
     elif kind == "translucent":
