@@ -75,7 +75,7 @@ repository.
   test, but is slow at full resolution.
 - Memory: the plate model needs up to about 3 GB of RAM for the largest
   plates; Blender needs up to about 6 GB of RAM (10 GB for the largest
-  plates) and about 2 GB of GPU memory at 128 samples.
+  plates) and about 2 GB of GPU memory at 64 samples.
 - Disk: about 140 MB for the default assets (twice that with the
   downloaded originals kept in `.download`), 1 GB for Blender unpacked
   (plus its 370 MB archive), a few MB per finished scene, and about 250 MB
@@ -144,8 +144,8 @@ Then, optionally:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `mode` | `seedsigner` | `seedsigner`: SeedSigner framing (OV5647 sensor, 3.6 mm lens, portrait 1944 x 2592, plate filling 75-115 % of the frame width, near face-on) then the SeedSigner camera model; `phone`: hand-held phone photo, 2016 x 1512; `closeup`: close framing around a letter or a plate edge |
-| `samples` | 128 | Cycles samples (adaptive sampling, no denoiser) |
+| `mode` | `seedsigner` | `seedsigner`: SeedSigner framing (OV5647 sensor, 3.6 mm lens, portrait 1944 x 2592, whole plate filling 70-97 % of the frame width (cut by the frame edge in 4 % of scenes), near face-on) then the SeedSigner camera model; `phone`: hand-held phone photo, 2016 x 1512; `closeup`: close framing around a letter or a plate edge |
+| `samples` | 64 | Cycles samples (adaptive sampling, no denoiser) |
 | `marker_prob` | 0.15 | share of plates with marker paint in the grooves |
 | `text_prob` | 0 | share of plates stamped with `HODL` in every slot instead of seed words |
 | `camera_level` | `mixed` | SeedSigner camera level: `good`, `median`, `poor`, or `mixed` (1 : 2 : 1) |
@@ -157,8 +157,10 @@ scenes (same seed, plate, framing and light) that differ only by that key.
 The keys are described where they are read: `plate_gen.py` (`MODEL.get`)
 and `generate.py` (`model_scene`, `seedsigner_camera`). The default model
 has no objects on or around the plate (no props, hands or phone shadow),
-neutral and soft light, light and varied letter contrast, plain cloth,
-leather or concrete surfaces, and fewer tall plates.
+soft diffuse light from large sources with no specular hot spot (people
+light their plate well before they scan it), the whole plate in the frame
+in most scenes, light and varied letter contrast, plain cloth, leather or
+concrete surfaces, and fewer tall plates.
 
 ## Outputs and labels
 
@@ -219,8 +221,9 @@ an image with the same content and a different noise pattern.
   reviewers still told most renders from real photos of plates at full-image
   scale. The remaining differences they report: surfaces too even, letter
   depth and bevels too regular, smooth light gradients.
-- Haller reads these renders about as badly as real photos of plates (a
-  similar character error rate), which is what I want from test data.
+- Haller still reads these renders better than real photos of plates
+  (a lower character error rate); the gap varies a lot between batches of
+  32 plates.
   Whether a reader trained on them does well on real plates is not measured
   yet.
 - Only stamped letters are modelled: no engraved, etched or punched-dot
