@@ -110,6 +110,7 @@ def die_distort(g, ppm, H, seed):
 
 
 CELL_PITCH = None   # set for box templates: letters stamped at a fixed pitch (mm) into the template's cells
+LETTER_GAP = None   # repeated test word (--text): letter gap in mm, drawn once per plate (model key hodl_gap)
 
 
 def build_layout(words, variant, rng, H, n_cols, font):
@@ -148,7 +149,8 @@ def build_layout(words, variant, rng, H, n_cols, font):
                 x += CELL_PITCH
             else:
                 items.append((ch, x, "word"))
-                x += glyph_advance(font, ch, H) + g_
+                # hodl_gap: the plate's wider letter gap keeps the per-letter jitter of g_ (no extra draw).
+                x += glyph_advance(font, ch, H) + (LETTER_GAP * g_ / gap if LETTER_GAP else g_)
         lines.append((items, x - gap))
     gutter = H * rng.uniform(1.2, 3.0)
     chars = []
@@ -324,6 +326,15 @@ def main():
     cells_flag = crng.random() < MODEL.get("cell_boxes_p", 0.0)
     if cells_flag:
         CELL_PITCH = max(glyph_advance(font, c, H) for c in "MWHOD") * crng.uniform(1.15, 1.6)
+    global LETTER_GAP
+    hg = MODEL.get("hodl_gap")
+    if hg and TEXT_OVERRIDE:
+        # Test plates stamped with one repeated short word (HODL) spread its letters over a field made for
+        # longer words: on published stress-test plates the word box is about 1.3x wider for its height than
+        # with seed-word spacing. Gap in cap heights, own stream: twins stay matched.
+        LETTER_GAP = H * float(np.random.default_rng(int(a.seed_int or 0) + 5387).uniform(*hg))
+        if cells_flag:
+            CELL_PITCH = max(glyph_advance(font, c, H) for c in "MWHOD") + LETTER_GAP
     toks, chars, tw, th = build_layout(words, variant, rng, H, n_cols, font)
     margin = rng.uniform(4, 9)
     hole = rng.random() < 0.45
