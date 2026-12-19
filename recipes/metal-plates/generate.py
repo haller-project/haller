@@ -485,6 +485,16 @@ def model_scene(mr, meta, sc):
         sc["glints"] = [dict(pos_mm=(q + rdir * d).tolist(), aim_mm=q.tolist(), size_mm=size, power_w=power,
                              kelvin=gk)]
         sc["tags"]["glare"] = True
+    gl = MODEL.get("glint")
+    if gl and mr.random() < gl.get("p", 0.2):
+        # Glints on the letter walls of polished plates (reader error analysis: about one real word in five shows
+        # clipped highlights on its strokes). Same soft light, no extra source: the groove walls are made glossy
+        # and clean, so they mirror the large lamp or window; the plate face keeps its finish. Drawn last from mr,
+        # so the earlier scene draws are unchanged.
+        target = float(mr.uniform(*gl.get("groove_rough", [0.04, 0.1])))
+        sc["material"]["dirt_rough"] = target - sc["material"].get("roughness", 0.25)
+        sc["material"]["dirt"] = sc["material"].get("dirt", 0.5) * float(mr.uniform(*gl.get("dirt_mul", [0.0, 0.3])))
+        sc["tags"]["glint"] = True
     return sc
 
 
