@@ -385,6 +385,15 @@ def main():
     unev = rng.uniform(0.5, 1.5) * MODEL.get("unev_mul", 1.0)   # how uneven this person's stamping is
     die_seed = int(rng.integers(1 << 30)) if rng.random() < 0.85 else None
     commercial = rng.random() < (0.7 if variant == "short4" else 0.1)   # 4-letter words: mostly on grid plates
+    # commercial_p {"full": p, "short4": p}: share of laser-marked template plates (most published seed-word plates
+    # are printed templates). It can only raise the base share. Own stream, and the numbers it prints still make
+    # their stamp draws (discarded), so twins stay matched.
+    cp = MODEL.get("commercial_p")
+    print_nums = False
+    if cp and not commercial:
+        p0 = 0.7 if variant == "short4" else 0.1
+        p1 = float(cp.get(variant, p0))
+        print_nums = p1 > p0 and np.random.default_rng(int(a.seed_int or 0) + 6211).random() < (p1 - p0) / (1 - p0)
     printed = []
     for (ch, x, y, wi, kind) in chars:
         if wi not in word_drift:
@@ -404,6 +413,9 @@ def main():
             if not printed or printed[-1][0] != wi:
                 printed.append((wi, str(wi + 1), ox + x, oy + y))
             continue
+        skip = print_nums and kind == "num"      # printed instead of stamped; draws kept
+        if skip and (not printed or printed[-1][0] != wi):
+            printed.append((wi, str(wi + 1), ox + x, oy + y))
         ccx = ox + x + dx + jx + (off[0] + g.shape[1] / 2) / ppm     # glyph centre before rotation
         ccy = oy + y + dy + jy + (off[1] + g.shape[0] / 2) / ppm
         g = ndimage.rotate(g, rot, reshape=True, order=1)
@@ -448,6 +460,9 @@ def main():
             y1c, x1c = min(ny, Y0 + hh), min(nx, X0 + ww)
             if y1c <= y0c or x1c <= x0c:
                 continue
+            if skip:
+                rng.uniform(0.4, 0.9)        # the halo draw below
+                continue
             sl = (slice(y0c, y1c), slice(x0c, x1c))
             ls = (slice(y0c - Y0, y1c - Y0), slice(x0c - X0, x1c - X0))
             imp[sl] = np.maximum(imp[sl], im_l[ls])
@@ -456,8 +471,9 @@ def main():
             halo[sl] = np.maximum(halo[sl], np.clip(1 - np.maximum(u[ls], 0) / rng.uniform(0.4, 0.9), 0, 1))
         # Broad dent: the plate yields around each strike.
         cxm, cym = gx + g.shape[1] / 2 / ppm, gy + g.shape[0] / 2 / ppm
-        boxes.append({"char": ch, "word": wi, "kind": kind,
-                      "bbox_mm": [gx, gy, gx + g.shape[1] / ppm, gy + g.shape[0] / ppm], "depth_mm": D})
+        if not skip:
+            boxes.append({"char": ch, "word": wi, "kind": kind,
+                          "bbox_mm": [gx, gy, gx + g.shape[1] / ppm, gy + g.shape[0] / ppm], "depth_mm": D})
         dent_amp = D * rng.uniform(0.02, 0.08) * (2.0 if thickness <= 1.5 else 1.0)
         r = int(4 * H * ppm)
         Y0, X0 = int(cym * ppm) - r, int(cxm * ppm) - r
@@ -465,7 +481,8 @@ def main():
         ok = (yy >= 0) & (yy < ny) & (xx >= 0) & (xx < nx)
         sig = H * rng.uniform(0.6, 1.1)
         val = dent_amp * np.exp(-(((xx - cxm * ppm) ** 2 + (yy - cym * ppm) ** 2) / (sig * ppm) ** 2))
-        dent[yy[ok], xx[ok]] += val[ok]
+        if not skip:
+            dent[yy[ok], xx[ok]] += val[ok]
 
     imp = ndimage.gaussian_filter(imp, 0.02 * ppm)    # rounded groove edge (~0.02 mm)
     burr = np.where(imp > 0.002, 0, burr)
@@ -585,6 +602,7 @@ def main():
         drop = np.clip(fbm((ny, nx), rng, [ppm * 0.6, ppm * 0.2], [1.0, 0.5]) * 1.5 + rng.uniform(0.3, 1.5), 0, 1)
         marker = np.clip(fill * marker_p * drop * (0.85 + 0.15 * streak), 0, 1)
         marker = np.maximum(marker, np.clip(streak - 0.75, 0, 1) * rng.uniform(0, 0.4))
+    commercial = commercial or print_nums
     if commercial:
         # Laser marking: thin dark rules between rows and columns, printed numbers.
         lm = Image.new("L", (nx, ny), 0)
