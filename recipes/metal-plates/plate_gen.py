@@ -362,7 +362,12 @@ def main():
         n_cols = int(rng.choice([2, 2, 3]))
     global CELL_PITCH
     crng = np.random.default_rng(int(a.seed_int or 0) + 4721)     # own stream: twins stay matched
-    cells_flag = crng.random() < MODEL.get("cell_boxes_p", 0.0)
+    # Optional cell_boxes_p_words: separate probability for seed-word plates (test plates keep cell_boxes_p); the
+    # same single draw is compared, so streams are unchanged and absent = unchanged.
+    cb_p = MODEL.get("cell_boxes_p", 0.0)
+    if not TEXT_OVERRIDE and "cell_boxes_p_words" in MODEL:
+        cb_p = MODEL["cell_boxes_p_words"]
+    cells_flag = crng.random() < cb_p
     if cells_flag:
         CELL_PITCH = max(glyph_advance(font, c, H) for c in "MWHOD") * crng.uniform(1.15, 1.6)
     global LETTER_GAP
