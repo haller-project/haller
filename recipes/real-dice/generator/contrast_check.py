@@ -1,0 +1,95 @@
+"""Filter of the rendered scenes (contrast floor of the default model): measures, on the rendered
+capture (`<id>.jpg`, converted to gray), for every in-frame die whose top face is visible (top_visible_frac >= 0.8):
+
+  pip  = largest distance between the median of the top face (body) and its 3rd or 97th percentile (the pips);
+  bg   = |median of the top face - median of a ring around the die box| (body against the background).
+
+A scene passes when every measured die has pip >= --pip-min and bg >= --bg-min (gray levels 0-255), and, with 3 dice
+or more, no die rests away from the group: the distance from each die to its nearest neighbour (truth pos_mm) is at
+most --straggler times the die size. Every die must rest flat: a scene with a die flagged cocked or
+tilted more than --max-tilt degrees fails.
+
+    python contrast_check.py SCENES_DIR [--pip-min 70] [--bg-min 25] [--straggler 3.5] [--max-tilt 5]
+        [--out REPORT.json]
+
+Writes the report (per scene: pass flag and per-die values) and prints the share of scenes that pass.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+
+def measure(prefix):
+    t = json.load(open(f"{prefix}.truth.json"))
+    im = Image.open(f"{prefix}.jpg").convert("L")
+    a = np.asarray(im).astype(float)
+    sx = im.width / t["capture"][0]
+    out = []
+    for i, d in enumerate(t["dice"]):
+        if not d.get("in_frame", True) or d.get("top_visible_frac", 1) < 0.8:
+            continue
+        c = np.array(d["top_corners"]) * sx
+        cen = c.mean(0)
+        m = Image.new("L", im.size, 0)
+        ImageDraw.Draw(m).polygon([tuple(p) for p in cen + (c - cen) * 0.85], fill=1)
+        v = a[np.asarray(m) > 0]
+        if v.size < 30:
+            continue
+        body = float(np.median(v))
+        lo, hi = np.percentile(v, [3, 97])
+        pip = max(body - lo, hi - body)
+        x0, y0, x1, y1 = (np.array(d["vis_box"]) * sx).tolist()
+        w = max(x1 - x0, y1 - y0)
+        X0, Y0 = max(int(x0 - 0.4 * w), 0), max(int(y0 - 0.4 * w), 0)
+        X1, Y1 = min(int(x1 + 0.4 * w), a.shape[1]), min(int(y1 + 0.4 * w), a.shape[0])
+        ring = a[Y0:Y1, X0:X1]
+        inner = np.zeros(ring.shape, bool)
+        inner[max(int(y0) - Y0, 0):int(y1) - Y0, max(int(x0) - X0, 0):int(x1) - X0] = True
+        bg = float(np.median(ring[~inner])) if (~inner).any() else body
+        out.append(dict(die=i, value=d.get("value"), pip=round(pip, 1), bg=round(abs(body - bg), 1)))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scenes")
+    ap.add_argument("--pip-min", type=float, default=70)
+    ap.add_argument("--bg-min", type=float, default=25)
+    ap.add_argument("--straggler", type=float, default=3.5)
+    ap.add_argument("--max-tilt", type=float, default=5.0)
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    rep = {}
+    sizes = {}   # scene id -> die sizes (mm), from the batch files next to the scenes folder
+    for b in (Path(a.scenes).parent / "batches").glob("*.json"):
+        for sc in json.load(open(b))["scenes"]:
+            sizes[sc["id"]] = [d["style"]["size_mm"] for d in sc["dice"]]
+    for f in sorted(Path(a.scenes).glob("*.truth.json")):
+        sid = f.name[: -len(".truth.json")]
+        dice = measure(str(f.parent / sid))
+        ok = all(x["pip"] >= a.pip_min and x["bg"] >= a.bg_min for x in dice)
+        t = json.load(open(f))
+        pos = np.array([d["pos_mm"][:2] for d in t["dice"]], float)
+        size = np.array(sizes.get(sid, [16.0] * len(pos)), float)
+        nn = []
+        if len(pos) >= 3:
+            dd = np.hypot(*(pos[:, None] - pos[None]).transpose(2, 0, 1))
+            np.fill_diagonal(dd, np.inf)
+            nn = (dd.min(1) / size).round(2).tolist()
+        straggler = bool(nn) and max(nn) > a.straggler
+        tilted = any(d.get("cocked") or d.get("tilt_deg", 0) > a.max_tilt for d in t["dice"])
+        rep[sid] = dict(ok=ok and not straggler and not tilted, straggler=straggler, tilted=tilted, nn_over_size=nn,
+                        dice=dice)
+    n = len(rep)
+    k = sum(v["ok"] for v in rep.values())
+    if a.out:
+        json.dump(dict(pip_min=a.pip_min, bg_min=a.bg_min, scenes=rep), open(a.out, "w"), indent=0)
+    print(f"{k}/{n} scenes pass (pip >= {a.pip_min}, bg >= {a.bg_min}); failing: "
+          + " ".join(s for s, v in rep.items() if not v["ok"]))
+
+
+if __name__ == "__main__":
+    main()

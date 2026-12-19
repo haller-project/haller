@@ -1,0 +1,6 @@
+# Python packages of the real-dice recipe outside Blender (fetch, scene recipes, camera chain, filter).
+# Python 3.12:  uv venv --python 3.12 .venv-dice && uv pip install --python .venv-dice -r recipes/real-dice/requirements-lock.txt
+numpy==2.5.5
+scipy==1.18.1
+pillow==13.0.0
+OpenEXR==3.5.5
