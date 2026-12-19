@@ -310,7 +310,7 @@ def vary_style(r, st, m):
             f = float(rd.uniform(*m["dark_marble"][1]))
             b["kind"] = "pearl"
             b["color2"] = [float(c + f * (0.75 - c)) for c in b["color"]]
-            b["vein"] = dict(scale=float(rd.uniform(0.8, 2.5)), width=float(rd.uniform(0.05, 0.15)),
+            b["vein"] = dict(scale=float(rd.uniform(0.8, 2.5)), width=float(rd.uniform(0.04, 0.1)),
                              distortion=float(rd.uniform(0.3, 1.2)), coat=float(rd.uniform(0.1, 0.6)))
         if m["dark_gloss"] and u_g < m["dark_gloss"][0]:
             s["body"]["rough"] = float(rd.uniform(*m["dark_gloss"][1]))

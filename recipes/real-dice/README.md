@@ -78,7 +78,7 @@ Per die (`dice`, in creation order; `order` is the rank in `sequence`):
 |---|---|
 | `fetch_blender.py` | Blender 5.2.3 for Linux from blender.org, checked by SHA-256 |
 | `fetch_assets.py`, `data/assets.tsv`, `data/texture_sizes.json` | Poly Haven HDRIs, textures and models (URL and SHA-256 of every file), real texture sizes |
-| `config/usage.json` | default model: top-down views of generic high-contrast dice |
+| `config/usage.json` | default model: top-down views of generic high-contrast dice, including marbled and glossy dark dice, some tight framings with dice at the image edges, and a few printed tokens and cards near the frame edges as distractors |
 | `generator/make_scenes.py` | draws the scenes from a seed (dice, throw, surface, light, camera); `DEFAULTS` lists every model key |
 | `generator/scene_dice.py` | Blender script: builds the dice, runs the throw, renders the image and the object mask |
 | `generator/post_dice.py`, `generator/isp_ops.py`, `generator/camera/` | camera chain and labels |
@@ -145,15 +145,18 @@ outputs are in `work/example/scenes/`, the filter report in
    `python recipes/real-dice/generator/post_dice.py OUTDIR/scenes --workers 4`
    writes the photos and `.truth.json`, and deletes the EXR files (`--keep-exr`
    keeps them). Its random draws are seeded by the scene id.
-5. **Filter.** `python recipes/real-dice/generator/contrast_check.py OUTDIR/scenes --out filter.json`
+5. **Filter.** `python recipes/real-dice/generator/contrast_check.py OUTDIR/scenes --ring-pct 75 --bg-min 20 --out filter.json`
    marks every scene `ok` or not. A scene passes when, for every die whose top
    face is in frame and visible, the pips differ from the body by at least 70
-   gray levels and the body from the background by at least 25, no die rests
+   gray levels and the body from the background by at least 20 (background
+   taken at the 75th percentile of its ring, so a light surface under a dark
+   die is not underestimated), no die rests
    more than 3.5 die sizes from its nearest neighbour (3 dice or more), and no
    die is tilted by more than 5 degrees. The background is measured in a ring
    around the die, other dice left out. With the default model, which draws
-   the scenes under these rules, 100 scenes in 100 passed in my last run; the
-   filter is a safety net. The filter does not delete anything: use the report to
+   the scenes under these rules, 96 scenes in 100 passed in my last run (the
+   failures are mostly marbled dark dice whose veins bring the body close to the
+   pips); the filter is a safety net. The filter does not delete anything: use the report to
    select the scenes.
 6. **Check by eye.** `python recipes/real-dice/generator/qa_montage.py montage.jpg OUTDIR/scenes/000000 OUTDIR/scenes/000001 --jpg`
    draws one tile per die with its label.
@@ -200,9 +203,9 @@ JPEG).
 - The default model excludes dice with low contrast between pips and body,
   translucent dice, and engraved pips without paint. These are common in real
   sets but out of the scope I target.
-- To keep every die clear of its surface, a throw holds dice of one tone
-  family: light dice go on dark or mid surfaces, dark dice on light ones. White
-  and black dice are never mixed in one throw by the default model.
+- To keep every die clear of its surface, light dice go on dark or mid
+  surfaces and dark dice on light ones; a throw that mixes white and black dice
+  gets a mid-tone surface that both clear.
 - The auto exposure is capped on the dice (subject metering), so white and red
   dice do not clip; specular highlights may still clip, as on a real camera.
 - The scenes are made to look real, not proven equivalent to real photos: a
