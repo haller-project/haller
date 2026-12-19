@@ -113,6 +113,8 @@ Model keys:
                       writing), amp drawn in [a, b] (pen pressure and ink flow changing across the slip); "light"
                       [a, b]: uneven light over the frame (linear gradient and one soft shadow blob multiplying paper
                       and ink alike), amplitude drawn in [a, b]
+  pages_v4 (bool)     page variety of generator v4: printed grid layout with large cells and large digits, digits
+                      written low in hand-drawn grid cells, tall single-stroke 1s for some writers
 """
 import io
 import os
@@ -224,11 +226,14 @@ def letter_mask(L, writer, ch, rng):
 
 
 def make(seed, i, res, m):
-    """One synthetic still: JPEG bytes (960 x 1280) and the truth. The card layout uses the card of card.py."""
+    """One synthetic still: JPEG bytes (960 x 1280) and the truth. The card layout uses our own card design
+    (card.py), never the third-party card image."""
     if m.get("nist_screen") and res.get("nist") is not None:
         res = dict(res, nist=screened(res["nist"], m["nist_screen"]))
     if m.get("nist_letters") and res.get("nist") is not None:
         res = dict(res, nist=nist_letters(res["nist"], m["nist_letters"]))
+    if m.get("pages_v4"):   # generator v4 page variety (printed grids, large digits, tall single-stroke 1s)
+        res = dict(res, v4=True)
     full = {}
     orig = sheets.frame_content
 
@@ -245,7 +250,8 @@ def make(seed, i, res, m):
     is_slip = bool(m.get("slip")) and mrng.random() < m["slip"]
     patched = {}
     if is_slip:
-        for k in ("layout_card", "layout_hand_grid", "layout_squared", "layout_columns", "layout_plain"):
+        for k in ("layout_card", "layout_hand_grid", "layout_squared", "layout_columns", "layout_plain",
+                  "layout_printed_grid"):
             patched[k] = getattr(sheets, k)
 
             def lay(*args, **kw):

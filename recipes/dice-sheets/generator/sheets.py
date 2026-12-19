@@ -31,8 +31,11 @@ FRAME = (960, 1280)           # camera still (portrait)
 DET = (288, 384)              # detector input
 LAYOUTS = ("card", "hand_grid", "squared", "plain_spaced", "plain_tight", "columns")
 TITLES = ["DICE ROLLS", "Dice rolls", "dice", "ROLLS", "Dice 1-99", "D6"]
+# generator v4 (train only): a printed grid layout with large cells and large digits, tall single-stroke 1s
+LAYOUTS_V4 = LAYOUTS + ("printed_grid",)
+PROBS_V4 = [0.08, 0.2, 0.1, 0.08, 0.22, 0.1, 0.22]
 
-GEN = {"v2": False, "v3": False, "fill": False, "tight_gap": None}   # set by sheet() from res; tight_gap: (lo, hi)
+GEN = {"v2": False, "v3": False, "v4": False, "fill": False, "tight_gap": None}   # set by sheet() from res; tight_gap: (lo, hi)
 # of the plain_tight gap as a share of the digit height, set by model.py (None keeps the generator's own range)
 _font_cache = {}
 _glyph_cache = {}
@@ -130,7 +133,7 @@ class Writer:
     def __init__(self, rng, fonts, emnist, nist=None):
         self.emnist = emnist
         self.nist, self.nist_writer = nist, None
-        if nist is not None and rng.random() < 0.3:   # NIST SD19 writers
+        if nist is not None and rng.random() < 0.3:   # generator v2 (training): NIST SD19 writers
             self.kind, self.font = "nist", None
             self.nist_writer = int(nist["writers"][int(rng.integers(len(nist["writers"])))])
         elif rng.random() < 0.3:
@@ -154,6 +157,38 @@ class Writer:
         self.color = [[0.05, 0.05, 0.08], [0.1, 0.15, 0.55], [0.15, 0.15, 0.15], [0.35, 0.35, 0.38]][
             int(rng.choice(4, p=[0.45, 0.35, 0.12, 0.08]))]   # black, blue, dark grey, pencil
         self.size = float(rng.uniform(0.9, 1.1))
+        # v4: some writers draw "1" as one tall stroke, taller than their other digits and set lower
+        self.tall_one = bool(GEN["v4"] and rng.random() < 0.35)
+        self.one_h = float(rng.uniform(1.1, 1.5)) if self.tall_one else 1.0
+        self.one_flag = float(rng.uniform(0.0, 0.25)) if self.tall_one and rng.random() < 0.3 else 0.0
+
+    def one_stroke(self, height, rng):
+        """Ink mask of a "1" written as one stroke (v4): a slightly bent line, optionally with a short flag at the
+        top, self.one_h times the digit height."""
+        h = height * self.size * self.one_h * rng.uniform(0.92, 1.08)
+        th = max(1.5, h * rng.uniform(0.045, 0.085) * (1.4 if self.stroke >= 2 else 1.0))
+        lean = (self.slant * 0.6 + rng.normal(0, 0.05)) * h
+        bend = rng.normal(0, 0.025) * h
+        f = 3
+        W = int((abs(lean) + abs(bend) + self.one_flag * h + 4 * th) * f) + 4
+        H = int((h + 4 * th) * f) + 4
+        im = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(im)
+        x_bot = (2 * th + self.one_flag * h + max(0.0, -lean)) * f
+        pts = []
+        for t in np.linspace(0, 1, 12):
+            x = x_bot + (lean * t + bend * np.sin(np.pi * t)) * f
+            y = (2 * th + h * (1 - t)) * f
+            pts.append((x, y))
+        d.line(pts, fill=255, width=max(1, int(round(th * f))), joint="curve")
+        if self.one_flag:
+            x0, y0 = pts[-1]
+            d.line([(x0, y0), (x0 - self.one_flag * h * f, y0 + self.one_flag * h * 0.8 * f)], fill=255,
+                   width=max(1, int(round(th * f * 0.9))))
+        im = im.resize((max(2, W // f), max(2, H // f)), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.5))
+        a = np.asarray(im, np.float32) / 255
+        ys, xs = np.nonzero(a > 0.1)
+        return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(ys) else None
 
     def ink(self, ch, height, rng):
         if ch == " ":
@@ -178,7 +213,12 @@ class Writer:
 
     def write(self, canvas, ch, cx, cy, height, rng, boxes=None, fit=None):
         """Writes one character centred on (cx, cy); returns its ink box (x0, y0, x1, y1) or None."""
-        g = self.ink(ch, height, rng)
+        if ch == "1" and self.tall_one:   # v4: one tall stroke, set lower than the other digits
+            g = self.one_stroke(height, rng)
+            cy += 0.5 * (self.one_h - 1.0) * height * rng.uniform(0.3, 1.0)
+            fit = None if fit is None else fit * self.one_h
+        else:
+            g = self.ink(ch, height, rng)
         if g is None:
             return None
         if fit is not None and (g.shape[1] > fit or g.shape[0] > fit):   # keep inside a box of side `fit`
@@ -320,9 +360,13 @@ def layout_hand_grid(rng, w, rolls, emnist, out):
     for r in range(rows + 1):
         pen_line(canvas, (gx0 - 2, gy0 + r * cell), (gx0 + cols * cell + 2, gy0 + r * cell), rng, lw, ink_line, dk)
     hf = rng.uniform(0.4, 0.68) if not GEN["v2"] else rng.uniform(0.4, 0.9)
+    if GEN["v4"]:   # large digits that fill their cell, written low in it
+        hf, dy = rng.uniform(0.45, 0.95), rng.uniform(0.0, 0.1)
+    else:
+        dy = 0.02
     for i, (r, c) in enumerate(roll_cells(len(rolls), cols)):
         cx = gx0 + (c + 0.5) * cell + rng.normal(0, 0.06) * cell
-        cy = gy0 + (r + 0.5) * cell + rng.normal(0.02, 0.06) * cell
+        cy = gy0 + (r + 0.5) * cell + rng.normal(dy, 0.06) * cell
         b = w.write(canvas, str(rolls[i]), cx, cy, cell * hf, rng, fit=0.85 * cell)
         out["rolls"].append(dict(v=rolls[i], box=b))
     out["empty_boxes"] = rows * cols - len(rolls)
@@ -332,6 +376,102 @@ def layout_hand_grid(rng, w, rolls, emnist, out):
     else:
         labels(canvas, rng, w, rows, cols, lambda r: (gx0 - cell * 0.2, gy0 + (r + 0.5) * cell), cell * hf * 0.85, out)
     title(canvas, rng, w, gx0, gy0 - cell * 0.9, cell * 0.55, out)
+    return canvas
+
+
+def printed_text(canvas, s, x, y, height, rng, color=(0.15, 0.15, 0.17), anchor="ls"):
+    """Printed text (Pillow's built-in font) of cap height about `height` pixels; returns its box."""
+    font = ImageFont.load_default(size=max(8, int(round(height * 1.4))))
+    im = Image.new("L", (canvas.shape[1], canvas.shape[0]), 0)
+    d = ImageDraw.Draw(im)
+    d.text((x, y), s, fill=255, font=font, anchor=anchor)
+    a = np.asarray(im, np.float32) / 255
+    ys, xs = np.nonzero(a > 0.1)
+    if len(ys) == 0:
+        return None
+    b = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+    put(canvas, a[b[1]:b[3], b[0]:b[2]], b[0], b[1], rng.uniform(0.75, 0.95), color)
+    return b
+
+
+def check_mark(canvas, rng, w, cx, cy, size):
+    """A hand-drawn check mark (two strokes) centred on (cx, cy); returns its box."""
+    p0 = (cx - 0.45 * size, cy)
+    p1 = (cx - 0.1 * size + rng.normal(0, 0.05) * size, cy + 0.4 * size)
+    p2 = (cx + 0.5 * size, cy - 0.6 * size + rng.normal(0, 0.08) * size)
+    lw = int(max(1, round(size * 0.08)))
+    pen_line(canvas, p0, p1, rng, lw, w.color, w.darkness)
+    pen_line(canvas, p1, p2, rng, lw, w.color, w.darkness)
+    return [int(p0[0]), int(p2[1]), int(p2[0]) + 1, int(p1[1]) + 1]
+
+
+def layout_printed_grid(rng, w, rolls, emnist, out):
+    """v4: a printed grid (straight lines) of 10 x 10, 10 x 5 or 5 x 10 cells, large cells with large handwritten
+    digits, often written low in the cell and touching its lines; printed title, printed row labels outside the
+    grid, optional printed column numbers, a column of hand-drawn check marks at the right and a thick bar after
+    the last roll."""
+    canvas = paper(rng)
+    H, W = canvas.shape[:2]
+    cols = 10 if len(rolls) > 50 else int(rng.choice([10, 5]))
+    rows = (len(rolls) + cols - 1) // cols
+    if len(rolls) > 50 and rng.random() < 0.6:
+        rows = 10   # 99 rolls in a 10 x 10 grid: one cell left
+    cell = min(rng.uniform(80, 150), (H * 0.82) / (rows + 1.5), (W * 0.78) / (cols + 1.2))
+    gx0 = (W - cols * cell) / 2 + rng.uniform(-0.05, 0.05) * W
+    gy0 = rng.uniform(0.08, 0.15) * H
+    lw = int(rng.choice([1, 2, 2, 3, 4]))
+    shade = rng.uniform(0.05, 0.45)
+    lc = (shade, shade, shade + 0.02)
+    im = Image.fromarray((np.clip(canvas, 0, 1) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    c = tuple(int(v * 255) for v in lc)
+    for k in range(cols + 1):
+        x = gx0 + k * cell
+        d.line([(x, gy0), (x, gy0 + rows * cell)], fill=c, width=lw)
+    for k in range(rows + 1):
+        y = gy0 + k * cell
+        d.line([(gx0, y), (gx0 + cols * cell, y)], fill=c, width=lw)
+    canvas[:] = np.asarray(im, np.float32) / 255
+    hf = rng.uniform(0.5, 0.95)
+    dy = rng.uniform(-0.02, 0.12)
+    for i, (r, cc) in enumerate(roll_cells(len(rolls), cols)):
+        cx = gx0 + (cc + 0.5) * cell + rng.normal(0, 0.07) * cell
+        cy = gy0 + (r + 0.5) * cell + rng.normal(dy, 0.07) * cell
+        b = w.write(canvas, str(rolls[i]), cx, cy, cell * hf, rng, fit=1.05 * cell)
+        out["rolls"].append(dict(v=rolls[i], box=b))
+    out["empty_boxes"] = rows * cols - len(rolls)
+    out["grid_cells"] = [rows, cols]
+    if rng.random() < 0.75:   # printed row labels outside the grid: 1, 11, 21... or 1, 2, 3...
+        idx = rng.random() < 0.7
+        lh = cell * rng.uniform(0.3, 0.5)
+        for r in range(rows):
+            s = str(r * cols + 1) if idx else str(r + 1)
+            b = printed_text(canvas, s, gx0 - cell * rng.uniform(0.15, 0.3), gy0 + (r + 0.5) * cell + lh / 2, lh,
+                             rng, anchor="rs")
+            if b:
+                out["labels"].append(b)
+    if rng.random() < 0.3:   # printed column numbers above the grid
+        for k in range(cols):
+            b = printed_text(canvas, str(k + 1), gx0 + (k + 0.5) * cell, gy0 - cell * 0.15, cell * 0.25, rng,
+                             anchor="ms")
+            if b:
+                out["text"].append(b)
+    if rng.random() < 0.7:
+        b = printed_text(canvas, str(rng.choice(["DICE ROLLS", "Dice Rolls", "ROLLS", "DICE"])), gx0 + cols * cell / 2,
+                         gy0 - cell * rng.uniform(0.5, 0.9), cell * rng.uniform(0.3, 0.5), rng, anchor="ms")
+        if b:
+            out["text"].append(b)
+    if rng.random() < 0.4:   # check marks in the margin, one per row
+        for r in range(rows):
+            b = check_mark(canvas, rng, w, gx0 + cols * cell + cell * rng.uniform(0.3, 0.6),
+                           gy0 + (r + 0.5) * cell + rng.normal(0, 0.1) * cell, cell * rng.uniform(0.25, 0.45))
+            out["text"].append(b)
+    if out["empty_boxes"] and rng.random() < 0.5:   # a thick bar after the last roll
+        r, cc = divmod(len(rolls), cols)
+        x = gx0 + cc * cell + rng.uniform(0.1, 0.3) * cell
+        pen_line(canvas, (x, gy0 + r * cell + 0.1 * cell), (x + rng.normal(0, 0.03) * cell, gy0 + (r + 0.9) * cell),
+                 rng, int(max(3, cell * 0.07)), w.color, w.darkness)
+        out["text"].append([int(x - cell * 0.05), int(gy0 + r * cell), int(x + cell * 0.05), int(gy0 + (r + 1) * cell)])
     return canvas
 
 
@@ -604,10 +744,14 @@ def sheet(seed, i, split, res):
     GEN["v2"] = bool(res.get("v2"))
     GEN["v3"] = bool(res.get("v3")) and split == "train"
     GEN["fill"] = bool(res.get("fill")) and split == "train"
+    GEN["v4"] = bool(res.get("v4")) and split == "train"
     probs = [0.2, 0.2, 0.15, 0.15, 0.15, 0.15] if not GEN["v2"] else [0.15, 0.2, 0.15, 0.12, 0.25, 0.13]
     if GEN["v3"]:
         probs = [0.1, 0.25, 0.13, 0.1, 0.3, 0.12]
-    layout = LAYOUTS[i % len(LAYOUTS)] if split == "test" else LAYOUTS[int(rng.choice(len(LAYOUTS), p=probs))]
+    if GEN["v4"]:
+        layout = LAYOUTS_V4[int(rng.choice(len(LAYOUTS_V4), p=PROBS_V4))]
+    else:
+        layout = LAYOUTS[i % len(LAYOUTS)] if split == "test" else LAYOUTS[int(rng.choice(len(LAYOUTS), p=probs))]
     n = (50, 99)[(i // len(LAYOUTS)) % 2] if split == "test" else int(rng.choice([50, 99]))
     rolls = [int(v) for v in rng.integers(1, 7, n)]
     if GEN["v3"]:   # v3: some sheets rich in "1" (thin strokes, the most missed roll) or in "5" and "6"
@@ -615,7 +759,7 @@ def sheet(seed, i, split, res):
         if kind:
             p = [0.35, 0.13, 0.13, 0.13, 0.13, 0.13] if kind == 1 else [0.1, 0.1, 0.1, 0.1, 0.3, 0.3]
             rolls = [int(v) for v in rng.choice(np.arange(1, 7), n, p=p)]
-    if res.get("decoys"):   # digit crops: some rolls replaced by 0, 7, 8 or 9 (reject classes)
+    if res.get("decoys"):   # digit crops (step 2): some rolls replaced by 0, 7, 8 or 9 (reject classes)
         rolls = [int(rng.choice([0, 7, 8, 9])) if rng.random() < res["decoys"] else v for v in rolls]
     w = Writer(rng, res["fonts"], res["emnist"], res.get("nist"))
     out = dict(seed=seed, index=i, split=split, layout=layout, n=n, order="rows", rolls=[], labels=[], text=[],
@@ -629,6 +773,8 @@ def sheet(seed, i, split, res):
         canvas = layout_squared(rng, w, rolls, res["emnist"], out)
     elif layout == "columns":
         canvas = layout_columns(rng, w, rolls, res["emnist"], out)
+    elif layout == "printed_grid":
+        canvas = layout_printed_grid(rng, w, rolls, res["emnist"], out)
     else:
         canvas = layout_plain(rng, w, rolls, res["emnist"], out, tight=layout == "plain_tight")
     out["rolls"] = [r for r in out["rolls"] if r["box"] is not None]

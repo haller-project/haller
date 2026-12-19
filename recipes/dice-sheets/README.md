@@ -111,7 +111,7 @@ JSON truth:
 | Field | Content |
 |---|---|
 | `seed`, `index`, `split` | what the still depends on (`split` is always `train`) |
-| `layout` | `slip`, `card`, `hand_grid`, `squared`, `plain_spaced`, `plain_tight` or `columns` |
+| `layout` | `slip`, `card`, `hand_grid`, `squared`, `plain_spaced`, `plain_tight`, `columns`, or `printed_grid` with the configuration key `pages_v4` |
 | `n`, `sequence` | number of rolls and the rolls as a string of digits, in reading order (`order`: `rows` or `columns`) |
 | `mnemonic`, `fingerprint` | the BIP39 words of the rolls as SeedSigner computes them (SHA-256 of the string; 50 rolls give 12 words, 99 give 24) and the BIP32 fingerprint of that mnemonic without passphrase |
 | `rolls` | value `v` and `box` [x0, y0, x1, y1] of every roll on the drawn sheet |
