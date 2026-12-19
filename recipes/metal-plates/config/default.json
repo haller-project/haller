@@ -71,8 +71,8 @@
   "ss_props_p": 0.0,
   "brand_generic": true,
   "num_gap": [
-   0.15,
-   0.8
+   0.0,
+   0.5
   ],
   "table_set": {
    "names": [
@@ -138,6 +138,9 @@
   "hodl_gap": [
    0.4,
    1.4
-  ]
+  ],
+  "commercial_p": {
+   "full": 0.6
+  }
  }
 }
