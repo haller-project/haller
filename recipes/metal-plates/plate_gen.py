@@ -150,7 +150,13 @@ def build_layout(words, variant, rng, H, n_cols, font):
         toks = [TEXT_OVERRIDE] * len(toks)
     n = len(toks)
     rows = math.ceil(n / n_cols)
-    gap = H * rng.uniform(0.25, 0.6)
+    u_gap = rng.uniform(0.25, 0.6)
+    gap = H * u_gap
+    # word_gap {gap: [lo, hi], jitter_mul}: letter gap of seed words (cap heights), mapped from the same draw, and
+    # scale of its per-letter jitter (no extra draw; twins stay matched). Real stamped words are set tighter than the
+    # default 0.25-0.6 H. Numbers, template cells and test-word gaps are unchanged.
+    wg = MODEL.get("word_gap")
+    gap_w = H * (wg["gap"][0] + (wg["gap"][1] - wg["gap"][0]) * (u_gap - 0.25) / 0.35) if wg else gap
     # Gap between the word number and the word; same single draw whatever the model range (twins stay matched).
     # Real plates often stamp the number almost against the word ("8SURFACE").
     num_gap = H * float(np.interp(rng.uniform(0, 1), [0, 1], MODEL.get("num_gap", [0.5, 1.4])))
@@ -171,7 +177,8 @@ def build_layout(words, variant, rng, H, n_cols, font):
             x += glyph_advance(font, ch, H) + gap * float(np.clip(rng.normal(1.0, 0.35), 0.4, 1.9))
         x = 2 * (digit_w + gap) + num_gap if right_align else x + num_gap
         for ch in t:
-            g_ = gap * float(np.clip(rng.normal(1.0, 0.45), 0.3, 2.2))      # drawn in both cases (twins stay matched)
+            z = float(np.clip(rng.normal(1.0, 0.45), 0.3, 2.2))      # drawn in both cases (twins stay matched)
+            g_ = gap * z
             if CELL_PITCH:
                 # Template cell: the letter is centred on its cell (the per-letter jitter added later moves it).
                 cw = glyph_advance(font, ch, H)
@@ -181,7 +188,8 @@ def build_layout(words, variant, rng, H, n_cols, font):
                 items.append((ch, x, "word"))
                 # hodl_gap: the plate's wider letter gap with half the relative jitter of g_ (no extra draw;
                 # letters spread over a template field are spaced more evenly than the full jitter at that gap).
-                x += glyph_advance(font, ch, H) + (LETTER_GAP * (1 + 0.5 * (g_ / gap - 1)) if LETTER_GAP else g_)
+                x += glyph_advance(font, ch, H) + (LETTER_GAP * (1 + 0.5 * (g_ / gap - 1)) if LETTER_GAP else
+                                                   gap_w * (1 + wg.get("jitter_mul", 1.0) * (z - 1)) if wg else g_)
         lines.append((items, x - gap))
     gutter = H * rng.uniform(1.2, 3.0)
     chars = []
