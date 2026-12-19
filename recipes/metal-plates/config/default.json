@@ -151,6 +151,22 @@
    2.2
   ],
   "cell_jitter": 0.04,
-  "brand_label_mix": true
+  "brand_label_mix": true,
+  "glint": {
+   "p": 0.15,
+   "groove_rough": [
+    0.2,
+    0.35
+   ],
+   "dirt_mul": [
+    0.2,
+    0.5
+   ],
+   "groove_bump_mul": 0.15,
+   "elev_deg": [
+    30,
+    50
+   ]
+  }
  }
 }
