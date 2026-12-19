@@ -97,20 +97,23 @@ def ink_box(gray, cx, cy, h, thr=0.4):
     return (x0 + a0, y0 + b0, x0 + a1, y0 + b1), (other, (x0, y0), bg)
 
 
-def crop_digit(gray, cx, cy, h, ratio=1.0, mask=True, lo=0.6, hi=3.0):
+def crop_digit(gray, cx, cy, h, ratio=1.0, mask=True, lo=0.6, hi=3.0, ink=False):
     """Crop centred on the ink of one digit and scaled to its size: the window of crop() whose side is CROP_SIDE
     times the digit's height (ink box height / ratio, ratio = the usual ink height over roll height, clipped to
     lo..hi roll heights), so a large digit is not cut and a small one is not lost among its neighbours; with mask,
     the other ink of the window (neighbouring digits, marks) is painted with the paper's gray first. Falls back to
-    crop() at the given centre and height when no ink is found."""
+    crop() at the given centre and height when no ink is found. ink: also return the ink box (None when not
+    found)."""
     r = ink_box(gray, cx, cy, h)
     if r is None:
-        return crop(gray, cx, cy, CROP_SIDE * h)
+        c = crop(gray, cx, cy, CROP_SIDE * h)
+        return (c, None) if ink else c
     (a0, b0, a1, b1), (other, (ox, oy), bg) = r
     dh = float(np.clip((b1 - b0) / ratio, lo * h, hi * h))
     ncx, ncy = (a0 + a1) / 2, (b0 + b1) / 2
     if not (mask and other.any()):
-        return crop(gray, ncx, ncy, CROP_SIDE * dh)
+        c = crop(gray, ncx, ncy, CROP_SIDE * dh)
+        return (c, r[0]) if ink else c
     # the window of crop() cut from a local copy (same pixels: it covers the window within the still), masked
     H, W = gray.shape
     side = max(4, int(round(CROP_SIDE * dh)))
@@ -122,7 +125,8 @@ def crop_digit(gray, cx, cy, h, ratio=1.0, mask=True, lo=0.6, hi=3.0):
     sy1 = min(H, max(wy0 + side, oy + other.shape[0]))
     g = gray[sy0:sy1, sx0:sx1].copy()
     g[oy - sy0:oy - sy0 + other.shape[0], ox - sx0:ox - sx0 + other.shape[1]][other] = np.uint8(np.clip(bg, 0, 255))
-    return crop(g, cxc - sx0, cyc - sy0, side)
+    c = crop(g, cxc - sx0, cyc - sy0, side)
+    return (c, r[0]) if ink else c
 
 
 def normalise(x):
@@ -188,6 +192,13 @@ def sheet_crops(gray, rolls, values, labels, text, rng, jitter=True, per_roll=1,
     negs = [tuple(m) for m in marks] + negs[:max(n_neg, len(negs) // 2)]
     for x, y in negs:
         f = rng.uniform(0.85, 1.2)
-        xs.append(crop_digit(gray, x, y, h, ratio=ratio * f) if digit else crop(gray, x, y, CROP_SIDE * h * f))
+        if not digit:
+            xs.append(crop(gray, x, y, CROP_SIDE * h * f))
+        else:   # a negative whose crop snaps to the ink of a roll shows that digit: left out
+            c, b = crop_digit(gray, x, y, h, ratio=ratio * f, ink=True)
+            if b is not None and len(cs) and \
+                    np.min(np.hypot(cs[:, 0] - (b[0] + b[2]) / 2, cs[:, 1] - (b[1] + b[3]) / 2)) < 0.4 * h:
+                continue
+            xs.append(c)
         ys.append(NONE)
     return xs, ys, h
