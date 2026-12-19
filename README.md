@@ -109,6 +109,20 @@ this repository. Training on another machine gives networks close to the
 published ones, not the same bits (each recipe says why). Every other step
 is exact.
 
+Three more recipes generate labelled synthetic images for other ways of
+backing up a seed. They are experiments that I keep improving; each README
+says what the images are good for and where they fall short:
+
+- [`recipes/dice-sheets`](recipes/dice-sheets/README.md): photos of
+  handwritten dice-roll sheets and slips, with the box and value of every
+  roll, as detector pages, digit crops or full stills.
+- [`recipes/real-dice`](recipes/real-dice/README.md): Blender renders of
+  real six-sided dice thrown on a table, seen from above by a signing-device
+  camera, with the value and position of every die.
+- [`recipes/metal-plates`](recipes/metal-plates/README.md): Blender renders
+  of hand-stamped metal seed plates, with the position of every stamped
+  letter, as a phone or a SeedSigner camera sees them.
+
 ### Tests
 
 The tests check the published networks against the engine of a SeedSigner
