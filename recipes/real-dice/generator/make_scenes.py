@@ -99,6 +99,27 @@ DEFAULTS = dict(
     highlight_drive=None,    # channel that drives the ISP blend of highlights to white: "max" (default of the shared
                              # ISP; lit red bodies turn white), "min" (all channels must saturate, as on a sensor) or
                              # "lum"; None = "max"
+    placement="physics",     # "physics": dice thrown and simulated (rigid bodies); "direct": every die placed flat on
+                             # the table with a uniform top value and a random yaw, no simulation (place_dice)
+    place_radius=[0.75, 1.15],   # direct placement: group radius = factor x mean die size x sqrt(number of dice)
+    p_touch=0.15,            # direct placement: share of dice set against an already placed die (gap 0-0.6 mm)
+    place_tilt_deg=0.0,      # direct placement: maximum tilt noise (deg), 0 = dice exactly flat
+    max_nn=3.2,              # direct placement, 3 dice or more: no die farther than this many sizes from its nearest
+                             # neighbour (the layout is redrawn)
+    bg_gap=None,             # [up, down, down_mid]: signed display-luminance gap between each die body and the surface
+                             # drawn under it: the body is lighter by >= up, or darker by >= down (by >= down_mid for
+                             # bodies of display luminance >= 0.3, e.g. red); the surface is redrawn, then the die
+                             # types, until every die holds (replaces bg_contrast_min when set)
+    clip_guard=None,         # cap of the auto-exposure so that the 90th percentile of the largest channel over the
+                             # dice stays at or below this linear value (subject metering: no clipped white or red dice;
+                             # specular highlights may still clip)
+    pip_gap_min=None,        # minimum display-luminance gap between pips (and a coloured 1 pip) and body, after the
+                             # matte pip paint: light pips are brightened, then the body deepened (dark pips: darkened,
+                             # then the body lightened) until it holds; the colour of the die is kept
+    felts_extra=None,        # [[r, g, b], ...]: cloth colours added to FELTS for the table cloth (e.g. white, cream
+                             # or light grey tablecloths, light surfaces for dark dice); None keeps FELTS alone
+    dark_rough_min=None,     # roughness floor of dark bodies (display luminance < 0.3): glossy black tops seen from
+                             # straight above mirror the sky or a lamp and read grey
 )
 
 OPAQUE_COLOURS = [
@@ -197,6 +218,41 @@ def die_style(r, m, assets):
     return st
 
 
+def contrast_fix(s, gmin):
+    """pip_gap_min: brings the display-luminance gap between pips and body to gmin without changing the colour of
+    the die: light pips are brightened (up to albedo luminance 0.8), then the body is deepened (down to 0.3 of its
+    albedo); dark pips are darkened (down to 0.02), then the body lightened (up to albedo luminance 0.65). A coloured
+    1 pip that stays below the gap takes the pip colour."""
+    def y(c):
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    if s["body"]["kind"] not in ("opaque", "pearl"):
+        return
+    body, pc = list(s["body"]["color"]), list(s["pip"]["color"])
+    light = disp_lum(pc) > disp_lum(body)
+    k = 1.0
+    for _ in range(40):
+        if abs(disp_lum(pc) - disp_lum(body)) >= gmin:
+            break
+        if light:
+            if y(pc) < 0.8:
+                pc = [min(1.0, c * 1.06) for c in pc]
+            elif k > 0.3:
+                k *= 0.94
+                body = [c * 0.94 for c in body]
+            else:
+                break
+        else:
+            if y(pc) > 0.02:
+                pc = [max(0.0, c * 0.85) for c in pc]
+            elif y(body) < 0.65:
+                body = [min(1.0, c * 1.06) for c in body]
+            else:
+                break
+    s["body"]["color"], s["pip"]["color"] = [float(c) for c in body], [float(c) for c in pc]
+    if s.get("one_color") and abs(disp_lum(s["one_color"]) - disp_lum(body)) < gmin:
+        s["one_color"] = s["pip"]["color"]
+
+
 def vary_style(r, st, m):
     """Copy of a die style with the small differences between dice of one set (moulding, dye batch, wear of each
     die) and irregular pips."""
@@ -231,6 +287,10 @@ def vary_style(r, st, m):
         if lum > 0.4:
             pc["color"] = [c * k for c in pc["color"]]
         pc["rough"] = float(np.clip(pc.get("rough", 0.4) + rs.uniform(0.25, 0.45), 0.55, 0.92))
+    if m["pip_gap_min"]:
+        contrast_fix(s, m["pip_gap_min"])
+    if m["dark_rough_min"] and s["body"]["kind"] in ("opaque", "pearl") and disp_lum(s["body"]["color"]) < 0.3:
+        s["body"]["rough"] = float(max(s["body"]["rough"], m["dark_rough_min"]))
     if m["pip_jitter"] > 0:
         s["pip"]["jitter"] = float(m["pip_jitter"] * r.uniform(0.3, 1.0))
     s["pip"]["seed"] = int(r.integers(1 << 30))
@@ -443,6 +503,108 @@ def throw(r, n, sizes, m, tray):
     return out, drop
 
 
+def squares_overlap(a, b, margin=0.0):
+    """Separating-axis test of two squares a, b = (x, y, side, yaw_rad) on the table, grown by margin/2 each."""
+    corners = []
+    for x, y, s, t in (a, b):
+        h = s / 2 + margin / 2
+        c, n = math.cos(t), math.sin(t)
+        corners.append(np.array([[x + c * u - n * v, y + n * u + c * v] for u, v in ((-h, -h), (h, -h), (h, h), (-h, h))]))
+    for t in (a[3], b[3]):
+        for ax in (np.array([math.cos(t), math.sin(t)]), np.array([-math.sin(t), math.cos(t)])):
+            pa, pb = corners[0] @ ax, corners[1] @ ax
+            if pa.max() <= pb.min() or pb.max() <= pa.min():
+                return False
+    return True
+
+
+def place_dice(r, sizes, m):
+    """Direct placement of flat dice: uniform top value, random yaw, positions drawn in a disc
+    whose radius grows with the number of dice, no two dice overlapping (2D rejection sampling); a share p_touch of
+    the dice is set against an already placed die (contact gap 0-0.6 mm), as in a gathered throw. With 3 dice or more,
+    the layout is redrawn while a die rests farther than max_nn sizes from its nearest neighbour."""
+    n = len(sizes)
+    mean = float(np.mean(sizes))
+    for _layout in range(50):
+        radius = float(r.uniform(*m["place_radius"])) * mean * math.sqrt(n)
+        sq = []
+        for i in range(n):
+            yaw = float(r.uniform(0, 2 * math.pi))
+            ok = False
+            if sq and r.random() < m["p_touch"]:
+                j = int(r.integers(len(sq)))
+                for _try in range(20):
+                    th = r.uniform(0, 2 * math.pi)
+                    u = np.array([math.cos(th), math.sin(th)])
+                    gap = float(r.uniform(0.0, 0.6))
+                    lo, hi = 0.0, (sizes[i] + sq[j][2]) * 0.75 + gap
+                    for _b in range(18):   # smallest distance along u with no overlap (contact)
+                        mid = (lo + hi) / 2
+                        p = np.array(sq[j][:2]) + u * mid
+                        if squares_overlap((p[0], p[1], sizes[i], yaw), sq[j], gap):
+                            lo = mid
+                        else:
+                            hi = mid
+                    p = np.array(sq[j][:2]) + u * hi
+                    cand = (float(p[0]), float(p[1]), sizes[i], yaw)
+                    if all(not squares_overlap(cand, q, 0.3) for k, q in enumerate(sq) if k != j):
+                        ok = True
+                        break
+            if not ok:
+                for _try in range(300):
+                    a_, r_ = r.uniform(0, 2 * math.pi), radius * math.sqrt(r.random())
+                    cand = (r_ * math.cos(a_), r_ * math.sin(a_), sizes[i], yaw)
+                    if all(not squares_overlap(cand, q, 0.3) for q in sq):
+                        ok = True
+                        break
+                    if _try % 60 == 59:
+                        radius *= 1.1   # crowded disc: widen it a little
+            sq.append(cand)
+        pos = np.array([q[:2] for q in sq])
+        if n < 3:
+            break
+        dd = np.hypot(*(pos[:, None] - pos[None]).transpose(2, 0, 1))
+        np.fill_diagonal(dd, np.inf)
+        if (dd.min(1) / np.asarray(sizes)).max() <= m["max_nn"]:
+            break
+    pos -= pos.mean(0)
+    out = []
+    for (x, y, s, yaw), p in zip(sq, pos):
+        out.append(dict(pos_mm=[float(p[0]), float(p[1])], yaw_deg=float(math.degrees(yaw)),
+                        top_value=int(r.integers(1, 7)),
+                        tilt_deg=float(r.uniform(0, m["place_tilt_deg"])) if m["place_tilt_deg"] > 0 else 0.0,
+                        tilt_dir_deg=float(r.uniform(0, 360))))
+    return out
+
+
+def bg_ok(m, body_l, bg):
+    """bg_gap rule: every body lighter than the surface by >= up, or darker by >= down (down_mid for mid bodies)."""
+    up, down, down_mid = m["bg_gap"]
+    return all(b - bg >= up or bg - b >= (down_mid if b >= 0.3 else down) for b in body_l)
+
+
+def body_disp(st, m):
+    """Display luminance of a die body after the albedo cap of vary_style (body_albedo_max) and the pip_gap_min
+    adjustment."""
+    s = json.loads(json.dumps(st))
+    col = s["body"]["color"]
+    cap = m["body_albedo_max"]
+    y = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]
+    if cap and s["body"]["kind"] in ("opaque", "pearl") and y > cap:
+        s["body"]["color"] = [c * cap / y for c in col]
+    if m["pip_gap_min"]:
+        contrast_fix(s, m["pip_gap_min"])
+    return disp_lum(s["body"]["color"])
+
+
+BG_RANGE = np.arange(0.15, 0.951, 0.01)   # display luminance of the surfaces the generator can draw (black felt to paper)
+
+
+def bg_feasible(m, body_l):
+    """True when some surface luminance satisfies bg_gap for every body of body_l."""
+    return any(bg_ok(m, body_l, float(bg)) for bg in BG_RANGE)
+
+
 def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
     """r draws the scene; rm draws only what a model change adds, so that two models give twin scenes; rc draws
     the cocked die and the uniform orientations (shared by both models of a paired comparison)."""
@@ -455,70 +617,91 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
     closeup = m["p_closeup"] > 0 and rm.random() < m["p_closeup"]
     if closeup:
         n = int(rm.integers(1, 4))
-    styles = []
-    if r.random() < m["p_one_set"] or n < 2:
-        st = die_style(r, m, assets)
-        styles = [st] * n
-    elif m["mix_types"]:
-        k = int(r.integers(m["mix_types"][0], max(m["mix_types"][0], min(n, m["mix_types"][1])) + 1))
-        base, seen = [], set()
-        for _ in range(k):
-            for _try in range(30):
-                st = die_style(r, m, assets)
-                key = (st["colour_tag"], tuple(round(c, 1) for c in st["pip"]["color"]), round(st["size_mm"] / 2))
-                if key not in seen:
-                    break
-            seen.add(key)
-            base.append(st)
+    def draw_styles():
+        if r.random() < m["p_one_set"] or n < 2:
+            st = die_style(r, m, assets)
+            return [st] * n
+        if m["mix_types"]:
+            k = int(r.integers(m["mix_types"][0], max(m["mix_types"][0], min(n, m["mix_types"][1])) + 1))
+            base, seen = [], set()
+            for _ in range(k):
+                for _try in range(30):
+                    st = die_style(r, m, assets)
+                    key = (st["colour_tag"], tuple(round(c, 1) for c in st["pip"]["color"]), round(st["size_mm"] / 2))
+                    # bg_gap: a type that no surface can carry with the types already drawn (e.g. a black die with
+                    # white ones) is redrawn, so mixed throws stay mixed.
+                    if key not in seen and (not m["bg_gap"] or bg_feasible(m, [body_disp(b, m) for b in base + [st]])):
+                        break
+                seen.add(key)
+                base.append(st)
+        else:
+            k = int(r.integers(2, min(n, 4) + 1)) if r.random() < 0.6 else n
+            base = [die_style(r, m, assets) for _ in range(k)]
         styles = [base[i % k] for i in range(n)]
         r.shuffle(styles)
-    else:
-        k = int(r.integers(2, min(n, 4) + 1)) if r.random() < 0.6 else n
-        base = [die_style(r, m, assets) for _ in range(k)]
-        styles = [base[i % k] for i in range(n)]
-        r.shuffle(styles)
-    n_types = len({id(s) for s in styles})
-    one_set = n_types == 1
-    base_sizes = [s["size_mm"] for s in styles]   # the throw uses the set sizes, so that both models draw alike
-    if m["set_var"] > 0 or m["pip_jitter"] > 0 or m["pip_matte"] or m["body_albedo_max"]:
-        styles = [vary_style(rm, st, m) for st in styles]
+        return styles
+
+    def draw_surface(body_l):
+        """Surface (textured table, felt, or a paper sheet on the table); redrawn until the contrast rule holds."""
+        texs = sorted(d for d in (assets / "tex").iterdir() if (d / "diff.jpg").exists())
+        tries = 120 if m["bg_gap"] else 40 if m["bg_contrast_min"] > 0 else 1
+        for _attempt in range(tries):
+            surf_kind = "tex"
+            if m["tex_w"]:
+                tdir = pick_w(r, texs, [m["tex_w"].get(d.name, 1.0) for d in texs])
+            else:
+                tdir = texs[int(r.integers(len(texs)))]
+            if m["anti_repeat"] and tdir.name in SMALL_TILES and (assets / "tex" / SMALL_TILES[tdir.name]).is_dir():
+                tdir = assets / "tex" / SMALL_TILES[tdir.name]   # tile too small for the frame: its seams repeat
+            size_m = float((tdir / "size_mm.txt").read_text()) if (tdir / "size_mm.txt").exists() else 1000.0
+            surface = dict(kind="tex", tex_dir=str(tdir), scale_mm=size_m * r.uniform(0.85, 1.15), rot_deg=r.uniform(0, 180),
+                           off=[r.uniform(0, 1), r.uniform(0, 1)], value=r.uniform(0.7, 1.15), sat=r.uniform(0.8, 1.1),
+                           roughness_mul=r.uniform(0.9, 1.1), normal_strength=r.uniform(0.6, 1.2))
+            sheet = None
+            x = r.random()
+            if x < m["p_felt"]:
+                surf_kind = "felt"
+                felts = FELTS + (m["felts_extra"] or [])
+                surface = dict(kind="felt", color=[float(c * r.uniform(0.8, 1.2)) for c in felts[int(r.integers(len(felts)))]],
+                               mottle=r.uniform(0.05, 0.25))
+                if m["felt_weave"]:
+                    surface.update(weave_cloth(rm, assets, m["weave_exclude"]))
+            elif x < m["p_felt"] + m["p_sheet"]:
+                surf_kind = "sheet"
+                paper = [float(v) for v in np.clip(np.array([0.85, 0.84, 0.8]) * r.uniform(0.85, 1.05) +
+                                                   r.normal(0, 0.02, 3), 0, 1)]
+                sheet = dict(size_mm=[297, 210] if r.random() < 0.7 else [r.uniform(150, 300), r.uniform(100, 220)],
+                             rot_deg=r.uniform(0, 180), off_mm=[r.normal(0, m["sheet_off_mm"]), r.normal(0, m["sheet_off_mm"])],
+                             material=dict(kind="paper", color=paper, mottle=r.uniform(0.03, 0.12)))
+            if tries == 1 or not body_l:
+                return surface, sheet, surf_kind, True
+            bg = (disp_lum(sheet["material"]["color"]) if sheet else disp_lum(surface["color"]) if surface["kind"] == "felt"
+                  else min(1.0, tex_lum(surface["tex_dir"]) * surface["value"]))
+            if m["bg_gap"]:
+                if bg_ok(m, body_l, bg):
+                    return surface, sheet, surf_kind, True
+            elif min(abs(b - bg) for b in body_l) >= m["bg_contrast_min"]:
+                return surface, sheet, surf_kind, True
+        return surface, sheet, surf_kind, False
+
     hdris = sorted((assets / "hdri").glob("*.hdr"))
-    body_l = [disp_lum(st["body"]["color"]) for st in styles if st["body"]["kind"] in ("opaque", "pearl")]
-    for _attempt in range(40 if m["bg_contrast_min"] > 0 else 1):
-      tray = None
-      surf_kind = "tex"
-      texs = sorted(d for d in (assets / "tex").iterdir() if (d / "diff.jpg").exists())
-      if m["tex_w"]:
-          tdir = pick_w(r, texs, [m["tex_w"].get(d.name, 1.0) for d in texs])
-      else:
-          tdir = texs[int(r.integers(len(texs)))]
-      if m["anti_repeat"] and tdir.name in SMALL_TILES and (assets / "tex" / SMALL_TILES[tdir.name]).is_dir():
-          tdir = assets / "tex" / SMALL_TILES[tdir.name]   # tile too small for the frame: its seams repeat
-      size_m = float((tdir / "size_mm.txt").read_text()) if (tdir / "size_mm.txt").exists() else 1000.0
-      surface = dict(kind="tex", tex_dir=str(tdir), scale_mm=size_m * r.uniform(0.85, 1.15), rot_deg=r.uniform(0, 180),
-                     off=[r.uniform(0, 1), r.uniform(0, 1)], value=r.uniform(0.7, 1.15), sat=r.uniform(0.8, 1.1),
-                     roughness_mul=r.uniform(0.9, 1.1), normal_strength=r.uniform(0.6, 1.2))
-      sheet = None
-      x = r.random()
-      if x < m["p_felt"]:
-          surf_kind = "felt"
-          surface = dict(kind="felt", color=[float(c * r.uniform(0.8, 1.2)) for c in FELTS[int(r.integers(len(FELTS)))]],
-                         mottle=r.uniform(0.05, 0.25))
-          if m["felt_weave"]:
-              surface.update(weave_cloth(rm, assets, m["weave_exclude"]))
-      elif x < m["p_felt"] + m["p_sheet"]:
-          surf_kind = "sheet"
-          paper = [float(v) for v in np.clip(np.array([0.85, 0.84, 0.8]) * r.uniform(0.85, 1.05) +
-                                             r.normal(0, 0.02, 3), 0, 1)]
-          sheet = dict(size_mm=[297, 210] if r.random() < 0.7 else [r.uniform(150, 300), r.uniform(100, 220)],
-                       rot_deg=r.uniform(0, 180), off_mm=[r.normal(0, m["sheet_off_mm"]), r.normal(0, m["sheet_off_mm"])],
-                       material=dict(kind="paper", color=paper, mottle=r.uniform(0.03, 0.12)))
-      if m["bg_contrast_min"] <= 0 or not body_l:
-          break
-      bg = (disp_lum(sheet["material"]["color"]) if sheet else disp_lum(surface["color"]) if surface["kind"] == "felt"
-            else min(1.0, tex_lum(surface["tex_dir"]) * surface["value"]))
-      if min(abs(b - bg) for b in body_l) >= m["bg_contrast_min"]:
-          break
+    tray = None
+    redraws = 0
+    for _types in range(30 if m["bg_gap"] else 1):
+        # bg_gap: when no surface suits the drawn die types (e.g. white and black dice in one throw), the types are
+        # redrawn (the share of such scenes is reported by the recipe tags: redraws).
+        styles = draw_styles()
+        n_types = len({id(s) for s in styles})
+        one_set = n_types == 1
+        base_sizes = [s["size_mm"] for s in styles]   # the throw uses the set sizes, so that both models draw alike
+        if (m["set_var"] > 0 or m["pip_jitter"] > 0 or m["pip_matte"] or m["body_albedo_max"] or m["pip_gap_min"]
+                or m["dark_rough_min"]):
+            styles = [vary_style(rm, st, m) for st in styles]
+        body_l = [disp_lum(st["body"]["color"]) for st in styles if st["body"]["kind"] in ("opaque", "pearl")]
+        surface, sheet, surf_kind, ok = draw_surface(body_l)
+        if ok:
+            break
+        redraws += 1
     if r.random() < m["p_tray"]:
         surf_kind += "+tray"
         felt = dict(kind="felt", color=[float(c) for c in FELTS[int(r.integers(len(FELTS)))]], mottle=0.1)
@@ -614,6 +797,29 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
         for d in drops:
             q = rc.normal(0, 1, 4)
             d["quat"] = [float(x) for x in q / np.linalg.norm(q)]
+    places = None
+    if m["placement"] == "direct":
+        # Every die flat on the table at its planned place: the throw and the simulation are skipped.
+        places = place_dice(rc, [s["size_mm"] for s in styles], m)
+        for d, pl in zip(drops, places):
+            d["place"] = pl
+        if sheet:
+            # The contrast rule assumed every die on the sheet: centre the sheet on the group, then enlarge it
+            # (A4 to A3) if a die still rests within one die size of its edge.
+            def fits():
+                t = math.radians(sheet["rot_deg"])
+                for pl, st in zip(places, styles):
+                    x, y = pl["pos_mm"][0] - sheet["off_mm"][0], pl["pos_mm"][1] - sheet["off_mm"][1]
+                    u, v = x * math.cos(t) + y * math.sin(t), -x * math.sin(t) + y * math.cos(t)
+                    if abs(u) > sheet["size_mm"][0] / 2 - st["size_mm"] or abs(v) > sheet["size_mm"][1] / 2 - st["size_mm"]:
+                        return False
+                return True
+            if not fits():
+                sheet["off_mm"] = [0.0, 0.0]
+            if not fits():
+                sheet["size_mm"] = [420.0, 297.0]
+    if m["clip_guard"]:
+        cam["clip_guard"] = float(m["clip_guard"])
     sid = f"{idx:06d}"
     return dict(id=sid, out=str(out_dir / "scenes" / sid), res=[w, h], samples=int(m["samples"]), adaptive=float(m["adaptive"]),
                 denoise=True,
@@ -622,6 +828,7 @@ def scene(r, idx, m, assets, res, camera_mode, out_dir, rm=None, rc=None):
                       for s, d in zip(styles, drops)],
                 phys=phys, cock=cock, lamp2=lamp2, clutter=clutter, surface=surface, sheet=sheet, tray=tray, world=world, lamp=lamp, occluder=occ, camera=cam,
                 tags=dict(n=n, closeup=closeup, elev=round(cam["elev_deg"]), surface=surf_kind, clutter=len(clutter), fill=lamp2 is not None, drop=dropped, phone=phone, one_set=one_set, n_types=n_types,
+                          placement=m["placement"], type_redraws=redraws, bg_rule_ok=ok,
                           kinds=sorted({s["kind_tag"] for s in styles}), lamp=None if not lamp else
                           ("window" if "rect_mm" in lamp else ("hard" if lamp["size_mm"] < 40 else "soft"))))
 

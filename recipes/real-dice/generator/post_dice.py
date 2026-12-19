@@ -36,9 +36,12 @@ DET = (384, 288)
 LEVELS = ["good", "median", "median", "poor"]
 
 
-def isp(img, p):
+def isp(img, p, guard_mask=None):
     """Phone-like ISP: lens (chromatic aberration, vignetting, blur, hand shake), auto exposure, white balance, sensor
-    noise, chroma and luminance denoise, local tone mapping, tone curve, sharpening."""
+    noise, chroma and luminance denoise, local tone mapping, tone curve, sharpening. With p["clip_guard"] and
+    guard_mask (pixels of the dice), the exposure is lowered when needed so that the 90th percentile of the largest
+    channel over the dice stays at or below clip_guard (subject metering: white or red dice do not clip; specular
+    highlights may still clip)."""
     import isp_ops as mp
     rng = np.random.default_rng(p.get("rng", 0))
     img = np.nan_to_num(img.astype(np.float32), nan=0.0, posinf=50.0)
@@ -61,6 +64,11 @@ def isp(img, p):
     wgt = np.exp(-(rr / 0.6) ** 2)
     mean = float((lum * wgt).sum() / wgt.sum())
     expo = p.get("ae_target", 0.20) / max(mean, 1e-6) * 2 ** p.get("ev", 0.0)
+    if p.get("clip_guard") and guard_mask is not None and guard_mask.any():
+        top = float(np.percentile(img[guard_mask].max(-1), 90))
+        if top * expo > p["clip_guard"]:
+            p["clip_guard_scale"] = round(p["clip_guard"] / (top * expo), 4)
+            expo = p["clip_guard"] / top
     img *= expo
     lum2 = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     sel = (lum2 > np.percentile(lum2, 20)) & (lum2 < np.percentile(lum2, 90))
@@ -219,7 +227,9 @@ def process(prefix, level_mode, keep_exr):
         # keeps only exposure, white balance, vignetting and the tone curve (noise or blur added here at render
         # resolution would be magnified by the resize to 2592 and exceed the Pi targets).
         ip.update(ca_px=0.0, blur_px=0.0, shake_px=0.0, iso=0.0, denoise=0.0, sharpen=0.0, chroma_dn=0.0, quality=95)
-    photo = isp(rgb, ip)
+    if t["camera"].get("clip_guard"):
+        ip["clip_guard"] = t["camera"]["clip_guard"]   # model option (make_scenes.py)
+    photo = isp(rgb, ip, guard_mask=(idx > 0) if idx is not None else None)
     photo.save(prefix + ".jpg", quality=ip["quality"], subsampling=2)
     out = dict(id=sid, render_res=[w, h], isp=ip, camera=t["camera"], frames=t["frames"], at_rest=t["at_rest"])
     sx = 1.0

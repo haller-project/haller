@@ -3,7 +3,8 @@ capture (`<id>.jpg`, converted to gray), for every in-frame die whose top face i
 
   pip  = distance between the median of the top face (body) and its low tail (dark pips) or high tail (light pips;
          polarity from the batch styles), at a percentile set by the face value (0.5 for 1, 1 for 2, 2 for 3, 3 for 4-6);
-  bg   = |median of the top face - median of a ring around the die box| (body against the background).
+  bg   = |median of the top face - median of a ring around the die box, other dice left out| (body against the
+         background).
 
 A scene passes when every measured die has pip >= --pip-min and bg >= --bg-min (gray levels 0-255), and, with 3 dice
 or more, no die rests away from the group: the distance from each die to its nearest neighbour (truth pos_mm) is at
@@ -72,7 +73,17 @@ def measure(prefix, styles=None):
         ring = a[Y0:Y1, X0:X1]
         inner = np.zeros(ring.shape, bool)
         inner[max(int(y0) - Y0, 0):int(y1) - Y0, max(int(x0) - X0, 0):int(x1) - X0] = True
-        bg = float(np.median(ring[~inner])) if (~inner).any() else body
+        # The other dice are not background: their hulls are left out of the ring (crowded dice of one colour
+        # otherwise measure a die against its neighbours).
+        others = Image.new("L", (ring.shape[1], ring.shape[0]), 0)
+        dr = ImageDraw.Draw(others)
+        for j, e in enumerate(t["dice"]):
+            if j != i and e.get("hull") and len(e["hull"]) >= 3:
+                dr.polygon([(x * sx - X0, y * sx - Y0) for x, y in e["hull"]], fill=1)
+        keep = ~inner & (np.asarray(others) == 0)
+        if keep.sum() < 0.1 * (~inner).sum():
+            keep = ~inner   # die surrounded by others: the old ring
+        bg = float(np.median(ring[keep])) if keep.any() else body
         out.append(dict(die=i, value=d.get("value"), pip=round(pip, 1), bg=round(abs(body - bg), 1)))
     return out
 

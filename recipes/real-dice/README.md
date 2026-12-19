@@ -4,13 +4,19 @@ This recipe generates synthetic photos of real six-sided dice thrown on a table
 and photographed from above by a signing-device camera, with the value of every
 die. I use these images to train and test a model that reads dice rolls from a
 camera still, so that rolls for a seed do not have to be written down. The
-images are made in Blender: each die is modelled, thrown with a rigid-body
-simulation, lit and rendered, then passed through a camera model.
+images are made in Blender: each die is modelled, laid on the table (or thrown
+with a rigid-body simulation in the wider mix), lit and rendered, then passed
+through a camera model.
 
 The default configuration covers the use I target: generic dice that people
 already own, seen from straight above, gathered near the centre of the frame,
 1 to 12 dice per photo (mostly 5 or 6), with painted pips that contrast
-strongly with the body. A wider mix (oblique views, translucent, wood and metal
+strongly with the body. About 4 scenes in 10 mix 2 to 5 kinds of dice (colour,
+pip colour, size). Every die lies flat with a uniform top value and a random
+rotation, in a group whose size grows with the number of dice; some dice touch
+their neighbours. The contrast rules (pips against body, body against the
+surface) are applied when the scenes are drawn, so nearly every rendered scene
+is usable. A wider mix (oblique views, translucent, wood and metal
 dice, dice trays, objects around the dice) is available as an option.
 
 Examples made by this recipe (seed 11, default model, `--samples 32 --adaptive 0.05`,
@@ -122,9 +128,9 @@ outputs are in `work/example/scenes/`, the filter report in
    and `OUTDIR/recipe.json`. Options: `--model FILE` (default
    `config/usage.json`; `none` for the wider mix of `DEFAULTS`), `--start`
    (first scene index), `--res`, `--camera pi|phone|mix`, `--samples` and
-   `--adaptive` (Cycles samples and adaptive threshold, default 256 and 0.02;
-   32 and 0.05 render much faster with the denoiser still on, at the cost of
-   more noise before denoising). Scene `i` of seed `N` is the same whatever
+   `--adaptive` (Cycles samples and adaptive threshold; the default model sets
+   32 and 0.05, `DEFAULTS` 256 and 0.02; 32 and 0.05 render much faster with
+   the denoiser still on, at the cost of more noise before denoising). Scene `i` of seed `N` is the same whatever
    `--count`, `--start` and `--batch`, so large sets can be split across
    machines by index range.
 3. **Render.** For each batch:
@@ -144,8 +150,10 @@ outputs are in `work/example/scenes/`, the filter report in
    face is in frame and visible, the pips differ from the body by at least 70
    gray levels and the body from the background by at least 25, no die rests
    more than 3.5 die sizes from its nearest neighbour (3 dice or more), and no
-   die is tilted by more than 5 degrees. In my runs of the default model, about
-   6 scenes in 10 pass. The filter does not delete anything: use the report to
+   die is tilted by more than 5 degrees. The background is measured in a ring
+   around the die, other dice left out. With the default model, which draws
+   the scenes under these rules, 100 scenes in 100 passed in my last run; the
+   filter is a safety net. The filter does not delete anything: use the report to
    select the scenes.
 6. **Check by eye.** `python recipes/real-dice/generator/qa_montage.py montage.jpg OUTDIR/scenes/000000 OUTDIR/scenes/000001 --jpg`
    draws one tile per die with its label.
@@ -154,9 +162,10 @@ outputs are in `work/example/scenes/`, the filter report in
 
 - `make_scenes.py` is deterministic: the same seed, model and assets give the
   same batches on any machine.
-- The rigid-body simulation and the render run in Blender; with the same
-  Blender version and device type, a scene gives the same dice values and
-  positions. The images depend on the device and the denoiser: on the CPU,
+- The default model places the dice directly (no simulation): values and
+  positions are fixed by `make_scenes.py`. With the wider mix, the rigid-body
+  simulation runs in Blender; with the same Blender version and device type, a
+  scene gives the same dice values and positions. The images depend on the device and the denoiser: on the CPU,
   Cycles uses OpenImageDenoise instead of the OptiX denoiser, so the pixels
   differ slightly from a GPU render.
 - `post_dice.py` is deterministic for a given render.
@@ -191,10 +200,14 @@ JPEG).
 - The default model excludes dice with low contrast between pips and body,
   translucent dice, and engraved pips without paint. These are common in real
   sets but out of the scope I target.
-- Dark dice on light carpets can look grey after exposure; the filter removes
-  most of these scenes, so about 4 scenes in 10 are lost.
+- To keep every die clear of its surface, a throw holds dice of one tone
+  family: light dice go on dark or mid surfaces, dark dice on light ones. White
+  and black dice are never mixed in one throw by the default model.
+- The auto exposure is capped on the dice (subject metering), so white and red
+  dice do not clip; specular highlights may still clip, as on a real camera.
 - The scenes are made to look real, not proven equivalent to real photos: a
   recognition model trained only on them still makes more errors on real
   photos than on synthetic ones. Test on real photos before relying on a model.
-- The physics settles most throws, but a die can rarely end leaning on another
-  (`cocked`); the default filter drops those scenes.
+- In the wider mix, the physics settles most throws, but a die can rarely end
+  leaning on another (`cocked`); the filter drops those scenes. The default
+  model places every die flat.

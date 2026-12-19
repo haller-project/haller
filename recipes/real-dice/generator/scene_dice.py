@@ -12,7 +12,9 @@ OpenImageDenoise instead of the OptiX denoiser, so the images differ slightly fr
 
 batch.json: {"scenes": [scene, ...]} with, per scene (written by make_scenes.py):
   id, out (path prefix), res [w, h], samples, adaptive, denoise
-  dice   : list of {size_mm, style (see build_die), drop {pos_mm, rot_deg, vel_mm_s, angvel_deg_s}}
+  dice   : list of {size_mm, style (see build_die), drop {pos_mm, rot_deg, vel_mm_s, angvel_deg_s}}; with
+           drop.place {pos_mm [x, y], yaw_deg, top_value, tilt_deg, tilt_dir_deg} on every die, the dice are placed
+           flat with that face up and the rigid-body simulation is skipped (direct placement)
   phys   : {friction, restitution, lin_damp, ang_damp, frames, substeps}
   surface: {kind: tex|felt|paper, ...} ; tray: null or {inner_mm [w, h], wall_mm, height_mm, color, felt}
   world  : {hdri, rot_deg, strength, tint} ; lamp: null or {...} ; occluder: null or {...}
@@ -1109,6 +1111,24 @@ def build_scene(cfg):
             ob = build_die(st, i, mats)
         ob.pass_index = i + 1
         dr = dc["drop"]
+        pl = dr.get("place")
+        if pl:
+            # Direct placement: the chosen face up, bottom face on the table (or on the sheet), random yaw, optional
+            # small tilt about a horizontal axis (the die then rests on one bottom edge). No rigid body.
+            axis = next(a for a, v in face_values(st["chirality"]).items() if v == pl["top_value"])
+            q = (Quaternion((1, 0, 0), math.pi) if axis == "-z"
+                 else Vector(FACE_AXES[axis]).rotation_difference(Vector((0, 0, 1))))
+            q = Quaternion((0, 0, 1), math.radians(pl["yaw_deg"])) @ q
+            t = math.radians(pl.get("tilt_deg", 0.0))
+            if t > 0:
+                td = math.radians(pl.get("tilt_dir_deg", 0.0))
+                q = Quaternion((math.cos(td), math.sin(td), 0), t) @ q
+            half = st["size_mm"] / 2
+            z = half * (math.cos(t) + math.sin(t)) + (0.05 if cfg.get("sheet") else 0.0)
+            ob.rotation_euler = q.to_euler("XYZ")
+            ob.location = P([pl["pos_mm"][0], pl["pos_mm"][1], z])
+            dice.append(ob)
+            continue
         ob.location = P(dr["pos_mm"])
         if dr.get("quat"):
             # Uniform random orientation (Euler angles drawn uniformly are not uniform over rotations and bias
@@ -1130,6 +1150,8 @@ def build_scene(cfg):
     # Initial velocities: keyframe-animated for the first two frames, then handed to the solver.
     for ob, dc in zip(dice, cfg["dice"]):
         dr = dc["drop"]
+        if dr.get("place"):
+            continue
         rb = ob.rigid_body
         rb.kinematic = True
         ob.keyframe_insert("location", frame=1)
@@ -1190,7 +1212,11 @@ def render_scene(cfg):
     t0 = time.time()
     sc, dice = build_scene(cfg)
     t1 = time.time()
-    frames, at_rest = simulate(cfg, dice, sc)
+    placed_all = all(dc["drop"].get("place") for dc in cfg["dice"])
+    if placed_all:
+        frames, at_rest = 0, True   # direct placement: no simulation
+    else:
+        frames, at_rest = simulate(cfg, dice, sc)
     for ob in dice:
         ob.animation_data_clear()
     cocked = cock_die(cfg, dice)
@@ -1205,7 +1231,8 @@ def render_scene(cfg):
     cam = bpy.data.objects.new("cam", cd)
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
-    sc.frame_set(frames)
+    if frames > 0:
+        sc.frame_set(frames)
     dist, tgt = frame_camera(cfg, sc, cam, dice)
     if cfg.get("occluder"):
         oc = cfg["occluder"]
