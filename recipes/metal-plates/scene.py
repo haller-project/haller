@@ -283,6 +283,11 @@ def plate_material(meta, mcfg, pdir):
     rr.inputs["Max"].default_value = 0.9
     # Bump: fine map height (mm) and brushing relief.
     hb = math_node("MULTIPLY", sep.outputs["Red"], 1e-3 * mcfg.get("bump_scale", 1.0), (-500, 500))
+    if "groove_bump_mul" in mcfg:
+        # Smoother groove walls (glint key): the fine relief inside the grooves is scaled down, so a glossy wall
+        # gives one continuous highlight instead of a granular sparkle.
+        gk = math_node("MULTIPLY", a1.outputs["Color"], 1.0 - mcfg["groove_bump_mul"], (-650, 600))
+        hb = math_node("MULTIPLY", hb, math_node("SUBTRACT", 1.0, gk, (-550, 600)), (-450, 550))
     bump1 = node(nt, "ShaderNodeBump", (-200, 500))
     bump1.inputs["Distance"].default_value = 1.0
     bump1.inputs["Strength"].default_value = 1.0
