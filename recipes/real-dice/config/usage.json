@@ -14,7 +14,7 @@
  "p_fill": 0.5,
  "set_var": 1.0,
  "pip_jitter": 1.0,
- "p_clutter": 0.15,
+ "p_clutter": 0.25,
  "clutter_n": [
   1,
   3
@@ -49,7 +49,7 @@
   85,
   90
  ],
- "p_low_elev": 0.0,
+ "p_low_elev": 0.15,
  "p_closeup": 0.1,
  "n_dice_w": [
   [
@@ -238,7 +238,7 @@
   0.97
  ],
  "dark_marble": [
-  0.4,
+  0.2,
   [
    0.1,
    0.3
@@ -266,5 +266,20 @@
    1.12
   ],
   0.6
- ]
+ ],
+ "trans_colour_w": null,
+ "trans_dark_pip": 0.0,
+ "low_elev": [
+  70,
+  84
+ ],
+ "trans_tint": null,
+ "dark_smoky": [
+  0.35,
+  [
+   0.05,
+   0.15
+  ]
+ ],
+ "clutter_near": 0.5
 }
