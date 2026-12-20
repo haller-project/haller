@@ -27,6 +27,7 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
         w.kind, w.font = "nist", None
         pool = w.nist.get("letter_writers", w.nist["writers"])   # model key nist_letters: writers with letters
         w.nist_writer = int(pool[int(mrng.integers(len(pool)))])
+        out["writer"]["nist_writer"] = w.nist_writer   # the truth keeps the writer id (redrawn here)
     labelled = mrng.random() < 0.2
     cols = 1 if labelled else 2 if len(rolls) > 60 else int(mrng.choice([1, 2], p=[0.35, 0.65]))
     per_line = 10 if labelled else 5

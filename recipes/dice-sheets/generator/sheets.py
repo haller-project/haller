@@ -766,7 +766,7 @@ def sheet(seed, i, split, res):
     w = Writer(rng, res["fonts"], res["emnist"], res.get("nist"))
     out = dict(seed=seed, index=i, split=split, layout=layout, n=n, order="rows", rolls=[], labels=[], text=[],
                writer=dict(kind=w.kind, font=os.path.basename(w.font) if w.font else None, slant=w.slant,
-                           stroke=w.stroke, color=w.color))
+                           stroke=w.stroke, color=w.color, nist_writer=w.nist_writer))
     if layout == "card":
         canvas = layout_card(rng, w, rolls, res["emnist"], res["words"], out)
     elif layout == "hand_grid":
