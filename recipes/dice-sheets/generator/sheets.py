@@ -35,7 +35,7 @@ TITLES = ["DICE ROLLS", "Dice rolls", "dice", "ROLLS", "Dice 1-99", "D6"]
 LAYOUTS_V4 = LAYOUTS + ("printed_grid",)
 PROBS_V4 = [0.08, 0.2, 0.1, 0.08, 0.22, 0.1, 0.22]
 
-GEN = {"v2": False, "v3": False, "v4": False, "fill": False, "tight_gap": None}   # set by sheet() from res; tight_gap: (lo, hi)
+GEN = {"v2": False, "v3": False, "v4": False, "fill": False, "tight_gap": None, "layout": None}   # set by sheet() from res; tight_gap: (lo, hi)
 # of the plain_tight gap as a share of the digit height, set by model.py (None keeps the generator's own range)
 _font_cache = {}
 _glyph_cache = {}
@@ -752,6 +752,8 @@ def sheet(seed, i, split, res):
         layout = LAYOUTS_V4[int(rng.choice(len(LAYOUTS_V4), p=PROBS_V4))]
     else:
         layout = LAYOUTS[i % len(LAYOUTS)] if split == "test" else LAYOUTS[int(rng.choice(len(LAYOUTS), p=probs))]
+    if GEN["layout"]:   # layout fixed by the caller (stratified test sets); the draw above keeps the random stream
+        layout = GEN["layout"]
     n = (50, 99)[(i // len(LAYOUTS)) % 2] if split == "test" else int(rng.choice([50, 99]))
     rolls = [int(v) for v in rng.integers(1, 7, n)]
     if GEN["v3"]:   # v3: some sheets rich in "1" (thin strokes, the most missed roll) or in "5" and "6"

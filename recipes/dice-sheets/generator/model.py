@@ -115,6 +115,11 @@ Model keys:
                       and ink alike), amplitude drawn in [a, b]
   pages_v4 (bool)     page variety of generator v4: printed grid layout with large cells and large digits, digits
                       written low in hand-drawn grid cells, tall single-stroke 1s for some writers
+  layout (str)        every still gets this layout: "slip" or a page layout of sheets.LAYOUTS_V4 ("printed_grid"
+                      needs pages_v4); the random draws are kept, so the other properties of sheet i do not change
+                      (stratified test sets: one seed per layout)
+  nist_only (bool)    every writer is a NIST SD19 writer of the writer list (fonts and EMNIST digits replaced): with
+                      writers_heldout.txt, every hand of the set is one the classifiers never saw
 """
 import io
 import os
@@ -248,6 +253,9 @@ def make(seed, i, res, m):
     sheets.frame_content = capture
     mrng = np.random.default_rng([seed, i, 7777])
     is_slip = bool(m.get("slip")) and mrng.random() < m["slip"]
+    if m.get("layout"):   # stratified sets: the layout is fixed, the draws above are kept
+        is_slip = m["layout"] == "slip"
+        sheets.GEN["layout"] = None if is_slip else m["layout"]
     patched = {}
     if is_slip:
         for k in ("layout_card", "layout_hand_grid", "layout_squared", "layout_columns", "layout_plain",
@@ -279,6 +287,9 @@ def make(seed, i, res, m):
             super().__init__(rng, fonts, emnist, nist)
             blocked = self.kind == "font" and os.path.basename(self.font or "") in blocklist
             if self.kind == "font" and nist is not None and (blocked or mrng.random() < m.get("nist_share", 0.0)):
+                self.kind, self.font = "nist", None
+                self.nist_writer = int(nist["writers"][int(mrng.integers(len(nist["writers"])))])
+            if m.get("nist_only") and nist is not None and self.kind != "nist":
                 self.kind, self.font = "nist", None
                 self.nist_writer = int(nist["writers"][int(mrng.integers(len(nist["writers"])))])
             self.letter_font = None
@@ -363,6 +374,7 @@ def make(seed, i, res, m):
         sheets.frame_content = orig
         sheets.Writer = orig_writer
         sheets.GEN["tight_gap"] = None
+        sheets.GEN["layout"] = None
         sheets.paper, sheets.layout_card = orig_paper, orig_card
         for k, v in patched.items():
             setattr(sheets, k, v)
