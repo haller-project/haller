@@ -1,14 +1,44 @@
 # Changelog
 
-Versions of the Haller weights. `haller-N` is a new training of the weights;
-`haller-N.M` is a change without retraining (calibration, thresholds,
-corrected quantization). Each version is an annotated git tag and a release
-carrying the weights, their SHA-256 digests, the model card, the recipe and
+Versions of the Haller weights. `haller-N` is a new model generation (new
+networks or weight format); `haller-N.M` is an improvement within that
+generation, with the same networks and weight format (calibration,
+thresholds, quantization, or a fine-tuning of a network). Each version is
+an annotated git tag and a release carrying the weights, their SHA-256 digests, the model card, the recipe and
 the evaluation report (see `RELEASING.md`).
 
-## Unreleased
+## haller-2.1
 
-Recipes only; the weights do not change.
+The Haller-2 reader fine-tuned on stamped metal plates; the detector and the
+weight format do not change.
+
+- Reader (`haller-2-reader.npz`, same network and int16 format): the Haller-2
+  reader fine-tuned for 2 epochs of 1.2 million strips, 15 % of them words
+  stamped into metal plates, cut from 2,500 synthetic photos of stamped seed
+  plates (`recipes/metal-plates`) by the engine of the fork; strips with an
+  illegible letter left out. Recipe: `recipes/haller-2-reader-metal`, with
+  the float weights of the new reader.
+- Real stamped plates (web photos): seed words cut at their known position
+  and read, 48.1 % → 57.1 % (13 sources); words found and read on a whole
+  plate, 28.9 % → 35.3 % (17 sources). Engraved plates and letter tiles:
+  little change. Real plates used while developing the renderer: 60.0 % →
+  60.0 % (5 sources). Paper: 1,417 → 1,418 exact seeds of 1,962 pages, 64 →
+  62 on the 98 test photos (not significant), 0 wrong verified; 2 regression
+  cases turn from verified to not verified. Labels that are not BIP39 words
+  are read as BIP39 words more often; on the one real plate with 4-letter
+  abbreviations, 98.1 % → 77.8 %. Same operations; speed not
+  measured again (`releases/haller-2.1/EVALUATION.md`).
+- New recipe `recipes/metal-plates`, which renders the training plates of
+  Haller-2.1 (stamped metal seed plates with the position of every letter).
+- `haller.metal`: strips of rendered plates cut as the engine cuts them
+  (needs `Bench.word_ink` of the current fork), filter of illegible strips,
+  mixture shards with a share of metal strips.
+- Test set of Haller-2.1: the 90 photos of Haller-2 and 8 later volunteer
+  photos (`releases/haller-2.1/test-manifest.json`).
+- Versioning: `haller-N.M` may fine-tune a network of generation N, with the
+  same networks and weight format; weight files keep their `haller-N-` names.
+
+Recipe changes since `haller-2` that do not change any published weights:
 
 - `haller.generate` draws the case of a word before its line number again
   when no fingerprint is drawn (`--hex-share 0`), as when the cursive shards
@@ -18,6 +48,8 @@ Recipes only; the weights do not change.
 - `haller.strips generate --workers`; `haller.mix train` evaluates in one
   process by default; memory and disk needs of every step of the reader
   recipe; the base reader in int16 in `recipes/haller-2-reader/data`.
+- New synthetic-data recipes `recipes/real-dice` and `recipes/dice-sheets`
+  (dice rolls).
 
 ## haller-2
 

@@ -11,8 +11,10 @@ published weights also used a few unpublished photos and private tuning photos
 (see [`MODEL_CARD.md`](MODEL_CARD.md#training-data)). Photos taken by users are
 never used for training.
 
-**Haller-2** is the current version (tag `haller-2`). **Haller-1**, the first
-version (tag `haller-1`), is documented in [Haller-1](#haller-1-previous-version).
+**Haller-2.1** is the current version (tag `haller-2.1`): the Haller-2
+detector and the Haller-2 reader fine-tuned on stamped metal plates.
+**Haller-1**, the first version (tag `haller-1`), is documented in
+[Haller-1](#haller-1-previous-version).
 
 ## Repositories
 
@@ -42,7 +44,8 @@ Independent projects that reuse part of Haller. I have not reviewed or audited t
 
 ## Status: proof of concept
 
-The reading engine and the Haller-2 weights are complete and measured. The
+The reading engine and the Haller-2.1 weights are complete and measured.
+The haller-2.1 weights have not yet run on the target boards. The
 SeedSigner integration is a proof of concept: its user experience is not
 final and it is not proposed upstream. Haller saves you typing your words;
 it does not replace reading them.
@@ -50,24 +53,49 @@ it does not replace reading them.
 ## Haller-2
 
 Full description, data and limits: [`MODEL_CARD.md`](MODEL_CARD.md).
-Measurements: [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md).
+Measurements: [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md)
+(Haller-2 against Haller-1) and [`releases/haller-2.1/EVALUATION.md`](releases/haller-2.1/EVALUATION.md)
+(Haller-2.1 against Haller-2).
 
 | Weights | Role | SHA-256 |
 |---|---|---|
 | `haller-2-detector.npz` | word detector: finds the words, their line numbers, the cards, the fingerprint line, the Word Check Code line, text that is not part of the seed and crossed-out words | `327a33b8a1323bc70648c75752c55de6ef664c163f90188332b25a37e868f01e` |
-| `haller-2-reader.npz` | multitask reader: reads each BIP39 word, the fingerprint and the Word Check Code | `aed55c75c37505c8dcdcccc0d8d71b7b9ecf362cbed9c89e98b3e7a3a150eeee` |
-| `haller-2.bin` | both networks in the one file read by the engine of the fork | `a073ef30ea0abab6ac7ddbe33631238f409d203fbd1790a809cd2fb6a9d08b17` |
+| `haller-2-reader.npz` | multitask reader: reads each BIP39 word, the fingerprint and the Word Check Code; since Haller-2.1, also fine-tuned on words stamped into metal plates | `1ad36b91d247bc4677e9a94ccbb87ebd0c811e114f1154a8aa87903106f5924d` |
+| `haller-2.bin` | both networks in the one file read by the engine of the fork | `6e2a7f0e70fdaac5cdd4320dc10545e65afa1dd19acb7f5606beaf7ff3e7c161` |
 
-The weights are attached to the `haller-2` release. The engine computes in
-16-bit integers and gives the same bits on x86, on a Raspberry Pi Zero and on
-an ESP32-P4.
+The digests are those of Haller-2.1. What Haller-2.1 changes:
+
+- **Reader only**: the Haller-2 reader fine-tuned on words stamped into
+  metal plates; the detector is the Haller-2 detector.
+- **Stamped metal plates** (web photos of real plates): 57.1 % instead of
+  48.1 % of the seed words read right when each word is cut at its known
+  position (13 sources; 95 % interval of the difference +2.5 to +17.5
+  points); 35.3 % instead of 28.9 % of the words found and read on a whole
+  plate (17 sources). No whole metal seed was read exactly. Engraved plates
+  and letter tiles change little.
+- **Losses**: text that is not a BIP39 word (`SATS`, `KEYS`, `HODL`) is read
+  as the nearest BIP39 word more often, sometimes at the level the review
+  screen shows as sure; on the only real plate written with 4-letter
+  abbreviations, 77.8 % instead of 98.1 %; 2 of 96 regression cases turn
+  from verified to not verified. Compare every word with your plate.
+- **Paper**: no significant difference from Haller-2: 1,418 against 1,417
+  exact seeds of 1,962 pages, 62 against 64 on the 98 test photos.
+- **Devices**: the haller-2.1 weights have not yet run on a Raspberry Pi
+  Zero or an ESP32-P4 board; the engine is unchanged.
+- **Files**: the weights are attached to the `haller-2.1` release; the
+  Haller-2 files (reader `aed55c75…`, blob `a073ef30…`) stay attached to the
+  `haller-2` release.
+
+The engine computes in 16-bit integers and gave the same bits on x86, on a
+Raspberry Pi Zero and on an ESP32-P4 (measured with Haller-2).
 
 **What you can rely on.** You may write two lines next to your words, both
 recommended, neither required: the master key fingerprint (BIP32, 8
 hexadecimal digits) and the Word Check Code (WCC), 6 letters that the fork
 computes from the words. A seed is announced as verified only when the
 fingerprint is read and matches it: 0 wrong seed among 4,799 verified fresh
-test pages, and at most about 1e-6 per scan under the assumptions given in
+test pages with Haller-2 (Haller-2.1: 0 wrong among 673 verified of 1,962
+pages), and at most about 1e-6 per scan under the assumptions given in
 the model card. When the WCC matches as well, the fork lets you skip the
 word-by-word comparison, which stays recommended; otherwise you compare every
 word with your paper.
@@ -83,10 +111,10 @@ which Haller recommends the writing styles):
 | Test-set photos (90; 70 with simulated writing): exact / words read | 52 / 939 | **56 / 1,076** |
 | Raspberry Pi Zero, 17 photos of handwritten seeds | 251.9 s | **123.1 s** |
 
-### Reproducing Haller-2
+### Reproducing Haller-2 and Haller-2.1
 
 To use Haller, you do not need to train anything: download the published
-weights (release `haller-2`). The recipes are for checking the work and for
+weights (release `haller-2.1`). The recipes are for checking the work and for
 extending it.
 
 Each network has a recipe that starts from the official sources (pinned
@@ -96,6 +124,9 @@ random seeds:
 - [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md): synthetic
   and real word datasets, a base reader trained from scratch, the Haller-2
   reader fine-tuned from it, quantization, packing.
+- [`recipes/haller-2-reader-metal`](recipes/haller-2-reader-metal/README.md):
+  the reader of Haller-2.1, fine-tuned from the Haller-2 reader with 15 % of
+  words stamped into metal plates, rendered by `recipes/metal-plates`.
 - [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md):
   training pages, an ensemble of six detectors distilled into one student,
   quantization, height calibration factor, export, and a public selection
@@ -787,10 +818,10 @@ MIT, see `LICENSE`.
 
 ```bibtex
 @software{haller2,
-  title   = {Haller-2: a handwritten BIP39 seed reader},
+  title   = {Haller-2.1: a handwritten BIP39 seed reader},
   author  = {{Pizza Bitcoiner}},
   year    = {2026},
-  version = {haller-2},
+  version = {haller-2.1},
   url     = {https://github.com/haller-project/haller}
 }
 

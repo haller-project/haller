@@ -1,8 +1,10 @@
 """
 The reference vectors of the Haller-2 networks, shipped in SeedSigner (tests/haller_vectors), are reproduced bit for
 bit by the engine of the SeedSigner checkout (seedsigner.helpers.haller, C library under helpers/haller/native), and
-the int16 reader of the engine agrees with the float reader published here
-(recipes/haller-2-reader/data/haller-2-reader-float.npz, haller.vectors.check_float).
+the int16 reader of the engine agrees with the float reader published here (haller.vectors.check_float): the float
+weights of the reader that the checkout ships, chosen by the SHA-256 of its int16 file (Haller-2:
+recipes/haller-2-reader/data/haller-2-reader-float.npz; Haller-2.1:
+recipes/haller-2-reader-metal/data/haller-2.1-reader-float.npz).
 
     HALLER_SEEDSIGNER=../seedsigner pytest tests      # or PYTHONPATH=../seedsigner/src
 
@@ -24,7 +26,13 @@ haller_engine = pytest.importorskip(
     reason="no SeedSigner checkout with the Haller-2 engine: set HALLER_SEEDSIGNER (see tests/conftest.py)")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-READER_DATA = os.path.join(HERE, "..", "recipes", "haller-2-reader", "data")
+RECIPES = os.path.join(HERE, "..", "recipes")
+# float weights published for each int16 reader shipped by a release (SHA-256 of the int16 file)
+FLOAT_READERS = {
+    "aed55c75c37505c8dcdcccc0d8d71b7b9ecf362cbed9c89e98b3e7a3a150eeee": ("haller-2-reader", "haller-2-reader-float.npz"),
+    "1ad36b91d247bc4677e9a94ccbb87ebd0c811e114f1154a8aa87903106f5924d": ("haller-2-reader-metal",
+                                                                         "haller-2.1-reader-float.npz"),
+}
 FORK = os.path.abspath(os.path.join(os.path.dirname(haller_engine.__file__), "..", "..", "..", ".."))
 VECTORS = os.path.join(FORK, "tests", "haller_vectors")
 INPUT_HEIGHT = 32
@@ -90,11 +98,15 @@ def test_reader_agrees_with_the_float_reader():
     import numpy as np
 
     from haller import vectors
-    path = os.path.join(READER_DATA, "haller-2-reader-float.npz")
-    with open(os.path.join(READER_DATA, "SHA256SUMS")) as f:
-        sums = {name: digest for digest, name in (line.split() for line in f if line.strip())}
-    assert sha256(path) == sums["haller-2-reader-float.npz"]
     v = load_vectors("haller-2-reader-vectors.json")
+    if v["weights_sha256"] not in FLOAT_READERS:
+        pytest.skip("the checkout ships a reader whose float weights are not published here")
+    recipe, name = FLOAT_READERS[v["weights_sha256"]]
+    data = os.path.join(RECIPES, recipe, "data")
+    path = os.path.join(data, name)
+    with open(os.path.join(data, "SHA256SUMS")) as f:
+        sums = {n: digest for digest, n in (line.split() for line in f if line.strip())}
+    assert sha256(path) == sums[name]
     agreement = vectors.check_float(v["strips"], dict(np.load(path)))
     print(agreement)
     assert agreement["strips_checked"] > 0

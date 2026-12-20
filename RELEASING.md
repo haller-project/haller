@@ -24,10 +24,15 @@ approval.
 
 Within the model:
 
-- `haller-N`: new training of the weights.
-- `haller-N.M`: change without retraining (calibration, thresholds, corrected
-  quantization). The weight files keep the `haller-N-` prefix when they are
-  unchanged; a changed file gets a new name only with a new `N`.
+- `haller-N`: a new model generation: new networks or an incompatible weight
+  format, trained again.
+- `haller-N.M`: a useful improvement within the same generation: same
+  networks and weight format, the engine reads the files as before. It may
+  change calibration, thresholds or quantization, or fine-tune a network of
+  generation N (`haller-2.1`: the Haller-2 reader fine-tuned on stamped metal
+  plates). The weight files keep their `haller-N-` names in every `N.M`
+  release, changed or not; the release and the SHA-256 digests tell the
+  versions apart.
 - A published tag is never deleted, and as a rule never moved: a mistake is
   fixed by a new version. One exception happened once: when `haller-2` left
   pre-release, its tag was moved to the commit with the corrected recipes

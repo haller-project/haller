@@ -1,8 +1,10 @@
-# Model card: Haller-2
+# Model card: Haller-2.1
 
 Haller reads BIP39 seed words written by hand, from a still taken by the
-camera of a signing device. Haller-2 is its second version. It has two small
-networks, a word detector and a multitask reader. A C engine in the
+camera of a signing device. Haller-2 is its second model generation, with two
+small networks, a word detector and a multitask reader. Haller-2.1 keeps the
+detector of Haller-2 and fine-tunes its reader on words stamped into metal
+plates (see [What changes in Haller-2.1](#what-changes-in-haller-21)). A C engine in the
 SeedSigner fork [`seedsigner-haller`](https://github.com/haller-project/seedsigner-haller/tree/handwritten-seed)
 runs them offline, in 16-bit integers, then checks the result with the BIP39
 checksum, the master key fingerprint and the Word Check Code. The same C
@@ -19,22 +21,71 @@ neither is required:
 
 | | |
 |---|---|
-| Version | `haller-2` (git tag of this repository) |
-| Weights | frozen on 2026-12-03; engine of the release measured from 2026-12-03 to 2026-12-12 |
+| Version | `haller-2.1` (git tag of this repository) |
+| Weights | detector frozen on 2026-12-03 (unchanged since `haller-2`); reader fine-tuned on 2026-12-19 |
 | Status | proof of concept; not proposed upstream to SeedSigner |
 | License of the weights | MIT, with the notices of [`NOTICE.md`](NOTICE.md) |
-| Recipes | [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md), [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md) |
-| Evaluation report | [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md) |
-| Previous version | Haller-1, [`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md) |
+| Recipes | [`recipes/haller-2-reader-metal`](recipes/haller-2-reader-metal/README.md) (reader of Haller-2.1), [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md), [`recipes/haller-2-detector`](recipes/haller-2-detector/README.md) |
+| Evaluation reports | [`releases/haller-2.1/EVALUATION.md`](releases/haller-2.1/EVALUATION.md) (what changes in Haller-2.1), [`releases/haller-2/EVALUATION.md`](releases/haller-2/EVALUATION.md) (Haller-2 against Haller-1) |
+| Previous versions | Haller-2, tag `haller-2`; Haller-1, [`releases/haller-1/MODEL_CARD.md`](releases/haller-1/MODEL_CARD.md) |
 | Contact | issues of this repository |
+
+## What changes in Haller-2.1
+
+Haller-2.1 changes the reader only. It is the Haller-2 reader fine-tuned once
+more (2 epochs of 1.2 million strips) with 15 % of its strips replaced by
+words stamped into metal plates, cut from synthetic photos of stamped seed
+plates ([`recipes/metal-plates`](recipes/metal-plates/README.md),
+[`recipes/haller-2-reader-metal`](recipes/haller-2-reader-metal/README.md)).
+The detector, the engine, the network sizes and the int16 format are those of
+Haller-2, so the reading time is expected to stay the same (not measured on
+a device). Full report:
+[`releases/haller-2.1/EVALUATION.md`](releases/haller-2.1/EVALUATION.md).
+
+| Measure (same engine, paired) | Haller-2 | Haller-2.1 |
+|---|---:|---:|
+| Real stamped plates (web photos, 13 sources): seed words read alone, cut at their known position | 48.1 % | **57.1 %** |
+| Real stamped plates (web photos, 17 sources), whole plate: words found and read | 28.9 % | **35.3 %** |
+| Real stamped plates used while developing the renderer (web photos, 5 sources): seed words read alone | 60.0 % | 60.0 % |
+| Plates mostly engraved or made of letter tiles (web photos, 10 sources): seed words read alone | 78.6 % | 80.8 % |
+| Paper, 1,962 pages: exact seeds | 1,417 | 1,418 |
+| Paper, 98 test photos: exact seeds | 64 | 62 |
+| Paper, 98 test photos: words read right | 1,184 | 1,170 |
+| Real handwritten words read alone (1,872 words of tuning and development photos), weighted by writing style | 93.49 % | 93.94 % |
+| Paper, 1,962 pages: wrong verified | 0 | **0** |
+
+On stamped plates, Haller-2.1 reads about 9 more seed words in 100 (95 %
+interval +2.5 to +17.5 points); on engraved plates and letter tiles, which
+the renderer does not model, it changes little. No version read a whole
+metal seed exactly in the 2 web photos that show one. On paper, the
+difference is within the noise of a fine-tuning: on the 98 test photos, 3
+seeds lost and 1 gained (difference −2 exact seeds, 95 % interval −6 to +2,
+exact McNemar test p = 0.62), all four shown as uncertain by both versions;
+two control fine-tunings without metal images read 63 and 60 exact seeds of
+the 98 test photos. No writing style loses more than 1 %. On the regression
+set of the fork, 2 of 96 cases turn from verified to not verified (the
+words are flagged; no wrong verified result). The haller-2.1 weights have
+not yet run on a Raspberry Pi Zero or an ESP32-P4 board; the reading time is
+expected from the unchanged engine, not measured. The
+metal measurements rest on few photos from the web, not on scans by a
+signing device: they show a direction, not the rate a user should expect.
+
+Unless a number is labelled Haller-2.1, the measurements below are those of
+Haller-2, made with the Haller-2 reader.
 
 ## Components
 
 | File | Role | SHA-256 |
 |---|---|---|
 | `haller-2-detector.npz` | word detector | `327a33b8a1323bc70648c75752c55de6ef664c163f90188332b25a37e868f01e` |
-| `haller-2-reader.npz` | multitask reader | `aed55c75c37505c8dcdcccc0d8d71b7b9ecf362cbed9c89e98b3e7a3a150eeee` |
-| `haller-2.bin` | both networks packed into the one file read by the engine | `a073ef30ea0abab6ac7ddbe33631238f409d203fbd1790a809cd2fb6a9d08b17` |
+| `haller-2-reader.npz` | multitask reader (Haller-2.1) | `1ad36b91d247bc4677e9a94ccbb87ebd0c811e114f1154a8aa87903106f5924d` |
+| `haller-2.bin` | both networks packed into the one file read by the engine | `6e2a7f0e70fdaac5cdd4320dc10545e65afa1dd19acb7f5606beaf7ff3e7c161` |
+
+The files of a `haller-2.M` release have the names and the format of the
+Haller-2 files. The fork checks the SHA-256 of `haller-2.bin` against its manifest
+`haller-weights.json` each time it loads it: use a fork commit whose
+manifest names `haller-2.1`, or replace the blob and the manifest together. The detector file is the Haller-2
+detector, byte for byte.
 
 **Word detector** (`haller-2-detector.npz`, 917,746 bytes).
 
@@ -108,6 +159,17 @@ lines (shares in [`recipes/haller-2-reader/mixtures.txt`](recipes/haller-2-reade
 The Word Check Code lines of the fine-tuning are written with fonts and
 EMNIST letters, NIST SD19 letters, and capital letters isolated from public
 photos of real handwriting.
+
+**Reader of Haller-2.1.** The reader above, fine-tuned once more on the same
+1.2 million strips with 15 % of them replaced by 22,355 strips of words
+stamped into metal plates (each used about 16 times over the 2 epochs): 2,500 synthetic photos
+of stamped plates seen by a SeedSigner camera, rendered with Blender from
+fixed random seeds, cut as the engine cuts words, strips with an illegible
+letter left out ([`recipes/haller-2-reader-metal`](recipes/haller-2-reader-metal/README.md)).
+Photos of real plates from the web guided the work on the renderer; every
+candidate reader was read on them, and earlier results on them guided the
+share of metal strips and the filter. The published reader was chosen on the
+paper benchmarks only; no real photo was used for training.
 
 **Detector.** 276,387 pages per epoch. Each shard of 1,000 pages was checked
 automatically against expected ranges (word height, share of cards, number of
@@ -238,6 +300,11 @@ pages.
 The manifest lists 2 photos of unknown writing; the results by writing count
 them with the capitals.
 
+Haller-2.1 is compared with Haller-2 on 98 test photos: the 90 above and 8
+photos sent later by volunteers. Manifest
+[`releases/haller-2.1/test-manifest.json`](releases/haller-2.1/test-manifest.json),
+SHA-256 `5db61e2e19ebd3ac7b48784840ff593b4d09c41df179614c593a30c9f8ae36e0`.
+
 ### Speed
 
 | Device | Measure | Haller-1 | Haller-2 |
@@ -260,7 +327,9 @@ Dates and protocol: [evaluation report](releases/haller-2/EVALUATION.md#8-speed)
   (crossed-out words, look-alike words such as shop and ship); none was
   verified. Compare your words when the seed is not verified.
 - **Abbreviated words** (first 4 letters) are read no better than by
-  Haller-1: 148 of 400 exact on both.
+  Haller-1: 148 of 400 exact on both (Haller-2; not measured again with
+  Haller-2.1, whose only measure on abbreviated words is the metal plate
+  below).
 - **Orientation.** The page must be upright: slants and perspective are
   followed, a page upside down or turned a quarter turn is not read.
 - **False card detection.** The detector can take part of a plain sheet for a
@@ -271,6 +340,25 @@ Dates and protocol: [evaluation report](releases/haller-2/EVALUATION.md#8-speed)
   stills and very small writing often fail.
 - **Evaluation coverage.** Only 20 of the 90 test-set photos carry real
   handwriting, from few writers; most measurements use simulated pages.
+- **Metal plates.** The gain of Haller-2.1 is measured on stamped plates in
+  web photos, from 13 sources for seed words read alone and 17 for whole
+  plates; no real plate was scanned by a signing device. These photos were
+  used to judge the realism of the renders and were read by every candidate
+  reader, and earlier results on them guided the share of metal strips and
+  the filter; none was used for training, and the reader was chosen on
+  paper. On the plates collected last, mostly engraved or letter tiles, the
+  reader gains little (78.6 % → 80.8 %, not significant); on whole plates
+  of these kinds, the detector, unchanged, finds few words (15.2 % →
+  16.5 %). On the only real plate written with 4-letter abbreviations (1
+  source), the reading in the engine's mode for abbreviated words drops from
+  98.1 % to 77.8 %. A plate holding many word boxes (about 50) can
+  exceed the memory of the engine: the reading stops with an error and shows
+  no word. Labels that are not BIP39 words (`SATS`, `KEYS`…) are read as the
+  nearest BIP39 word, sometimes with a reader score of 0.95 or more, the
+  level at which the review screen shows a word as sure (section 3 of the
+  evaluation report): compare every word with the
+  plate. A wrong seed is still
+  never announced as verified: that requires a matching fingerprint.
 
 ## Ethical and security considerations
 
@@ -288,7 +376,24 @@ extending it.
 
 Each network has a recipe that starts from the official sources:
 [`recipes/haller-2-reader`](recipes/haller-2-reader/README.md) and
-[`recipes/haller-2-detector`](recipes/haller-2-detector/README.md).
+[`recipes/haller-2-detector`](recipes/haller-2-detector/README.md); the
+reader of Haller-2.1 adds
+[`recipes/haller-2-reader-metal`](recipes/haller-2-reader-metal/README.md)
+on top of the first.
+
+- **Reader of Haller-2.1.** Given the training files of the Haller-2 reader
+  recipe:
+  - the plates and scenes are rebuilt exactly;
+  - from the renders used to train the published reader (not distributed),
+    the word images are rebuilt bit for bit;
+  - the filter and the training files are bit for bit with numpy 2.2.4; with
+    the numpy 2.5.5 locked by the recipe, the filter keeps one more word
+    image, exactly on the threshold, and one training file differs by it;
+  - the renders carry the noise of the GPU path tracer, and the fine-tuning
+    is not deterministic.
+  Rebuilt with the recipe from new renders: 1,417 exact seeds of 1,962
+  pages (published Haller-2.1: 1,418; Haller-2: 1,417), 0 wrong verified;
+  seed words of 96 held-out rendered plates 90.2 % (published: 89.8 %).
 
 - **Exact steps.** Downloads (SHA-256), generated data, quantization, height
   factor and export are deterministic. The published float weights
@@ -336,9 +441,10 @@ Each network has a recipe that starts from the official sources:
 
 ## Versioning
 
-`haller-N` is a new training of the weights; `haller-N.M` is a change without
-retraining (calibration, thresholds, corrected quantization). Each version is
-a git tag of this repository and a release that carries the weights and their
+`haller-N` is a new model generation (new networks or weight format);
+`haller-N.M` is an improvement within that generation, with the same networks
+and weight format (calibration, thresholds, quantization, or a fine-tuning of
+a network, as in `haller-2.1`). Each version is a git tag of this repository and a release that carries the weights and their
 SHA-256 digests; see [`RELEASING.md`](RELEASING.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -346,10 +452,10 @@ SHA-256 digests; see [`RELEASING.md`](RELEASING.md) and
 
 ```bibtex
 @software{haller2,
-  title   = {Haller-2: a handwritten BIP39 seed reader},
+  title   = {Haller-2.1: a handwritten BIP39 seed reader},
   author  = {{Pizza Bitcoiner}},
   year    = {2026},
-  version = {haller-2},
+  version = {haller-2.1},
   url     = {https://github.com/haller-project/haller}
 }
 ```

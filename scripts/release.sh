@@ -129,7 +129,7 @@ if [ -f "$WEIGHTS/haller-weights.json" ]; then
     while read -r digest name; do
         grep -q "\"$name\": \"$digest\"" "$M" || die "$M does not list $name with its digest"
     done < "$REL/weights.sha256"
-    [ "$(grep -cE '\.(npz|bin)": "' "$M")" = "${#NAMES[@]}" ] || die "$M lists other weights than $REL/weights.sha256"
+    [ "$(grep -cE '\.(npz|bin)": "[0-9a-f]{64}"' "$M")" = "${#NAMES[@]}" ] || die "$M lists other weights than $REL/weights.sha256"
     info "weights: SeedSigner manifest agrees"
 fi
 

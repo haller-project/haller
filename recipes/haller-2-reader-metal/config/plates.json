@@ -1,0 +1,176 @@
+{
+ "mode": "seedsigner",
+ "samples": 64,
+ "marker_prob": 0.15,
+ "text_prob": 0.35,
+ "camera_level": "mixed",
+ "model": {
+  "cell_boxes_p": 0.35,
+  "brand_p": 0.4,
+  "light_strike_mul": 2.0,
+  "rivet_p": 0.05,
+  "ss_fill": [
+   0.7,
+   0.97
+  ],
+  "ss_elev": [
+   80,
+   90
+  ],
+  "ss_focus_sd": 5.0,
+  "ss_device_occluder": true,
+  "hand_p": 0.0,
+  "rough_lf_mul": 0.3,
+  "key_boost": [
+   1.0,
+   1.3
+  ],
+  "add_lamp_p": 0.4,
+  "ev_shift": 0.5,
+  "material": {
+   "brush_mod": 0.2,
+   "blotch": [
+    0.0,
+    0.02
+   ],
+   "dirt": [
+    0.6,
+    1.0
+   ],
+   "dirt_color": [
+    0.06,
+    0.06,
+    0.06
+   ],
+   "smudge_dark": [
+    0.05,
+    0.2
+   ]
+  },
+  "glare": {
+   "p": 0.0,
+   "size_mm": [
+    60,
+    300
+   ],
+   "power_w": [
+    10,
+    120
+   ],
+   "dist_mm": [
+    500,
+    1800
+   ],
+   "min_off_deg": 4
+  },
+  "ss_roll_sd": 1.5,
+  "occluder_p": 0.0,
+  "unev_mul": 1.0,
+  "ss_portrait": true,
+  "table_plain_p": 0.25,
+  "ss_props_p": 0.0,
+  "brand_generic": true,
+  "num_gap": [
+   0.0,
+   0.5
+  ],
+  "table_set": {
+   "names": [
+    "rough_linen",
+    "cotton_jersey",
+    "leather_white",
+    "painted_concrete",
+    "smooth_concrete_floor"
+   ],
+   "p": 1.0,
+   "value": [
+    0.85,
+    1.15
+   ]
+  },
+  "tall_p": 0.2,
+  "tall_aspect": [
+   0.95,
+   1.5
+  ],
+  "props_gap": 0.6,
+  "scratch_zones": [
+   1,
+   3,
+   0.6
+  ],
+  "lamp_kelvin": [
+   4200,
+   5600
+  ],
+  "fp_mul": 0.0,
+  "soft_light": {
+   "elev_deg": [
+    55,
+    85
+   ],
+   "dist_mm": [
+    500,
+    1000
+   ],
+   "size_mm": [
+    400,
+    1000
+   ],
+   "fill_mul": [
+    1.5,
+    2.5
+   ]
+  },
+  "ss_fill_cut_p": 0.04,
+  "ss_fill_cut": [
+   1.0,
+   1.12
+  ],
+  "jy_mul": 0.6,
+  "brand_serial_p": 0.0,
+  "brand_generic_drop": [
+   "MADE IN CHINA"
+  ],
+  "depth_sd_mul": 1.8,
+  "tilt_sd_mul": 1.5,
+  "double_strike_mul": 2.0,
+  "hodl_gap": [
+   0.4,
+   1.4
+  ],
+  "commercial_p": {
+   "full": 0.6
+  },
+  "groove_w": [
+   1.3,
+   2.0
+  ],
+  "line_pitch": [
+   1.35,
+   2.2
+  ],
+  "cell_jitter": 0.04,
+  "brand_label_mix": true,
+  "glint": {
+   "p": 0.15,
+   "groove_rough": [
+    0.2,
+    0.35
+   ],
+   "dirt_mul": [
+    0.2,
+    0.5
+   ],
+   "groove_bump_mul": 0.15,
+   "elev_deg": [
+    30,
+    50
+   ]
+  },
+  "ev_shift_words": [
+   0.6,
+   1.8
+  ]
+ }
+}
