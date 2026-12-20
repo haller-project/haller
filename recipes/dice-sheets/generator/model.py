@@ -116,10 +116,12 @@ Model keys:
   pages_v4 (bool)     page variety of generator v4: printed grid layout with large cells and large digits, digits
                       written low in hand-drawn grid cells, tall single-stroke 1s for some writers
   layout (str)        every still gets this layout: "slip" or a page layout of sheets.LAYOUTS_V4 ("printed_grid"
-                      needs pages_v4); the random draws are kept, so the other properties of sheet i do not change
-                      (stratified test sets: one seed per layout)
-  nist_only (bool)    every writer is a NIST SD19 writer of the writer list (fonts and EMNIST digits replaced): with
-                      writers_heldout.txt, every hand of the set is one the classifiers never saw
+                      needs pages_v4); the layout draw is still made, so the roll count and the rolls of sheet i do
+                      not change; placement, framing and photo effects follow the fixed layout and differ from the
+                      unstratified sheet (stratified test sets: one seed per layout)
+  nist_only (bool)    every writer is a NIST SD19 writer of the writer list (fonts and EMNIST digits replaced; ignored
+                      without the NIST data): with writers_heldout.txt, every hand of the set is one the classifiers
+                      never saw
 """
 import io
 import os
@@ -253,7 +255,7 @@ def make(seed, i, res, m):
     sheets.frame_content = capture
     mrng = np.random.default_rng([seed, i, 7777])
     is_slip = bool(m.get("slip")) and mrng.random() < m["slip"]
-    if m.get("layout"):   # stratified sets: the layout is fixed, the draws above are kept
+    if m.get("layout"):   # stratified sets: the layout is fixed, the draws made before it are kept
         is_slip = m["layout"] == "slip"
         sheets.GEN["layout"] = None if is_slip else m["layout"]
     patched = {}
