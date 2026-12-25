@@ -66,9 +66,11 @@ including a plate without a fingerprint, you compare every word.
 - **Same operations.** The engine runs the same operations on networks of
   the same size, so the Haller-2 times are expected to hold: 6.1 s per photo
   at the median on a Raspberry Pi Zero (17 photos), 5.2 s per page on average
-  on an ESP32-P4 (16 pages). The haller-2.1 weights have not yet run on a
-  Raspberry Pi Zero or an ESP32-P4 board: the speed and the bit-exact
-  results there are expected from the unchanged engine, not measured.
+  on an ESP32-P4 (16 pages). Measured on an ESP32-P4 board with the
+  haller-2.1 weights: 5.2 s per page on average on the same 16 pages, and
+  every page gives the same status and the same number of words as on a PC.
+  The haller-2.1 weights have not yet run on a Raspberry Pi Zero: the time
+  there is expected from the unchanged engine, not measured.
 - **Known limit.** A plate holding about 50 word boxes can exceed the memory
   of the engine: the reading stops with an error and no word is shown. This
   was already the case with Haller-2.

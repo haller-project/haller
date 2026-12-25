@@ -47,12 +47,27 @@ For each scene:
   long side, the blur and noise measured on real SeedSigner captures (three
   levels: good, median, poor), JPEG quality 85.
 
+## Other layouts
+
+Seed backups also come as sticks or tags (one word each) and as two plates
+side by side. A model key selects these: `"layout": {"kind": "sticks"}`,
+`"tags"` or `"pair"`, set in the `model` object of a copy of
+`config/default.json` given with `--config`. Sticks and tags have a hole, a
+word number, sometimes a number punched from the back that shows mirrored, a
+maker's mark on an extra piece, and some pieces upside down. Each stamp in
+`plate.json` has a kind: `word` (the only one to use for word boxes), `num`,
+`mirror`, `brand` or `turned` (upside down). The camera frames these so that
+the capital height is 4 to 9 px once the photo is scaled to 288 x 384. A wide
+plate, with letters spread over a long field, is the normal layout with
+`"word_gap": {"gap": [0.6, 2.2], "jitter_mul": 0.15}`.
+
 ## Contents
 
 | Path | Role |
 |---|---|
 | `generate.py` | the run: plate, scene, render, camera, labels |
 | `plate_gen.py` | plate model (numpy): height field, detail maps, letter boxes |
+| `layouts.py` | sticks, tags and pairs of plates |
 | `scene.py` | Blender scene and Cycles render (run inside Blender) |
 | `post.py` | phone camera pipeline on the linear render |
 | `camera/` | SeedSigner camera model (`model.py`, `measure.py`, `camera-model.json`) |

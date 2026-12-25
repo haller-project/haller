@@ -29,6 +29,7 @@ any copy of the weights.
 | Blender 5.2.3 | GPL | rendering in `recipes/real-dice` and `recipes/metal-plates` | nothing |
 | Generated photos of blank paper slips (gpt-image-2, 42 images) | MIT, as generated for Haller | backgrounds of the slips in `recipes/dice-sheets` | `recipes/dice-sheets/backgrounds/` (WebP), with their prompts and masks |
 | Indices of NIST SD19 digit samples kept for the dice sheets | MIT for the list; the samples themselves keep the NIST terms | `recipes/dice-sheets` | `recipes/dice-sheets/data/nist_screened_1to6.npy` (indices only, no image) |
+| HWD+, DigiLeTs, Pen-Based Recognition of Handwritten Digits (UCI 81), UJI Pen Characters version 2 (UCI 177) | HWD+ and DigiLeTs: no license stated, public download, citation requested by the authors; UCI 81 and UCI 177: CC BY 4.0 | `recipes/dice-sheets`: optional writers of the sheets and training crops of an experimental digit classifier; not used by the published weights | nothing; `recipes/dice-sheets/prepare_other_hands.py` downloads each collection from its original address |
 | Photos of blank supports and blank printed cards taken for Haller | MIT (datasets of the Haller-1 release; `haller-2-detector-inputs` for Haller-2) | detector: real backgrounds and real cards under simulated handwriting | as datasets of the releases, not in the git history; exception: the drawings, logos and trademarks of the third-party cards shown remain the property of their holders and are not covered by the MIT License |
 
 Not used by Haller-1 or Haller-2: the generated photos of the gpt-image-2
@@ -120,6 +121,23 @@ the detector, pasted onto simulated pages.
 Standards and Technology, 2016. Standard Reference Data, downloaded from NIST
 by `python -m haller.nist download`; not redistributed. Changes: letters were
 cropped, resized, slanted, joined into words and rendered into simulated images.
+
+**Handwritten digits of other collections** (`recipes/dice-sheets`, optional). Downloaded from their
+original addresses by `recipes/dice-sheets/prepare_other_hands.py`; neither the files nor images derived
+from them are redistributed. Changes: scans were cleaned of specks and cropped, pen strokes were smoothed
+and drawn; the digits were then thinned, redrawn and rendered into simulated images.
+
+- HWD+: C. Beaulac, J. S. Rosenthal, "Introducing a new high-resolution handwritten digits data set with
+  writer characteristics", 2022, doi:10.1007/s42979-022-01494-2, arXiv:2011.07946. No license stated; the
+  authors ask to be cited.
+- DigiLeTs: S. Fabi, S. Otte, F. Scholz, J. Wuehrer, M. Karlbauer, M. V. Butz, "Extending the Omniglot
+  Challenge: Imitating Handwriting Styles on a New Sequential Data Set", IEEE Transactions on Cognitive and
+  Developmental Systems, 2023, doi:10.1109/TCDS.2022.3196179,
+  https://github.com/CognitiveModeling/DigiLeTs. No license stated.
+- E. Alpaydin, F. Alimoglu, "Pen-Based Recognition of Handwritten Digits", UCI Machine Learning
+  Repository, 1996, https://doi.org/10.24432/C5MG6K, CC BY 4.0.
+- F. Prat, M. Castro, D. Llorens, A. Marzal, J. Vilar, "UJI Pen Characters (Version 2)", UCI Machine
+  Learning Repository, 2008, https://doi.org/10.24432/C5FG8S, CC BY 4.0. Held out from training: evaluation only.
 
 **System fonts of the printed text** (Haller-2 detector): downloaded from
 snapshot.debian.org by `recipes/haller-2-detector/fetch_print_fonts.py` and

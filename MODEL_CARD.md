@@ -64,9 +64,11 @@ exact McNemar test p = 0.62), all four shown as uncertain by both versions;
 two control fine-tunings without metal images read 63 and 60 exact seeds of
 the 98 test photos. No writing style loses more than 1 %. On the regression
 set of the fork, 2 of 96 cases turn from verified to not verified (the
-words are flagged; no wrong verified result). The haller-2.1 weights have
-not yet run on a Raspberry Pi Zero or an ESP32-P4 board; the reading time is
-expected from the unchanged engine, not measured. The
+words are flagged; no wrong verified result). On an ESP32-P4 board, the
+haller-2.1 weights read 16 demonstration pages with the same status and the
+same number of words as on a PC, in 5.2 s per page on average. They have not
+yet run on a Raspberry Pi Zero: the reading time there is expected from the
+unchanged engine, not measured. The
 metal measurements rest on few photos from the web, not on scans by a
 signing device: they show a direction, not the rate a user should expect.
 
@@ -110,8 +112,11 @@ detector, byte for byte.
 
 Parameters count the integer weights and biases of the files (batch
 normalization folded). Weights are int16; the engine computes in integers
-and gives the same bits on x86, ARMv6 (Raspberry Pi Zero) and the RISC-V
-cores of the ESP32-P4.
+and gives the same bits on x86 and ARMv6 (Raspberry Pi Zero). On the RISC-V
+cores of the ESP32-P4, the vector code of the engine up to fork release
+0.8.7-haller.1 could read a stale value: some internal values differed, with
+no changed word on the 16 demonstration pages, read repeatedly (no bound for
+other pages).
 
 **Engine around the networks** (SeedSigner fork, not part of this release):
 it orders the words found by the detector into lines and columns, decodes

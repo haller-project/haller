@@ -220,6 +220,10 @@ def compose(page, content_box, roll_boxes, rng, mrng, cfg, hard, frame=(960, 128
     ex0, ey0 = cb.min(0)
     ex1, ey1 = cb.max(0)
     fill = g.uniform(*cfg.get("fill", [0.78, 0.95]))
+    if cfg.get("fill_log"):   # v5: log-uniform share of the frame width taken by the writing (same single draw)
+        lo, hi = cfg.get("fill", [0.78, 0.95])
+        u = (fill - lo) / max(hi - lo, 1e-9)
+        fill = float(np.exp(np.log(cfg["fill_log"][0]) + u * (np.log(cfg["fill_log"][1]) - np.log(cfg["fill_log"][0]))))
     fw = max((ex1 - ex0) / fill, (ey1 - ey0) / fill * W / H)
     lo = max(0.45 * bw, W / cfg["max_up"]) if cfg.get("max_up") else 0.45 * bw   # at most max_up x upscale
     fw = float(np.clip(fw, min(lo, bw, bh * W / H), min(bw, bh * W / H)))
@@ -229,12 +233,33 @@ def compose(page, content_box, roll_boxes, rng, mrng, cfg, hard, frame=(960, 128
     fx0 = float(np.clip(cx - fw / 2, 0, bw - fw))
     fy0 = float(np.clip(cy - fh / 2, 0, bh - fh))
     M = np.array([[W / fw, 0, -fx0 * W / fw], [0, H / fh, -fy0 * H / fh]], np.float64)
+    edge = cv2.BORDER_REPLICATE
+    if cfg.get("tilt"):   # in-plane rotation of the camera (degrees), the frame widened until every roll stays in it
+        t, c = np.deg2rad(cfg["tilt"]), np.array([W / 2, H / 2])
+        R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+        q = np.array([[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[2] - b[0]) / 2, (b[3] - b[1]) / 2] for b in boxes], np.float64)
+        zc, k = q[:, :2] @ M[:, :2].T + M[:, 2] - c, 1.0
+        for _ in range(30):
+            p, hw = zc @ R.T * k + c, q[:, 2:] * W / fw * k
+            if (p - hw).min() >= 2 and (p + hw)[:, 0].max() <= W - 2 and (p + hw)[:, 1].max() <= H - 2:
+                break
+            k *= 0.96
+        M = np.hstack([k * R @ M[:, :2], (k * R @ (M[:, 2] - c) + c)[:, None]])
+        turned = np.hstack([p - hw, p + hw]).tolist()
+        Mi = np.linalg.inv(np.vstack([M, [0, 0, 1]]))
+        e = np.array([[0, 0, 1], [W, 0, 1], [W, H, 1], [0, H, 1]], np.float64) @ Mi.T[:, :2]   # corners of the frame in the background
+        over = [-e[:, 0].min(), -e[:, 1].min(), e[:, 0].max() - bw, e[:, 1].max() - bh]
+        near = [min(b[0] for b in boxes), min(b[1] for b in boxes), bw - max(b[2] for b in boxes), bh - max(b[3] for b in boxes)]
+        if all(v < n - 5 for v, n in zip(over, near)):   # beyond the background: its mirror image, unless that would copy a roll
+            edge = cv2.BORDER_REFLECT_101
     img = cv2.warpAffine(np.clip(a, 0, 255).astype(np.float32), M, (W, H), flags=cv2.INTER_AREA if fw > W else
-                         cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+                         cv2.INTER_CUBIC, borderMode=edge)
     fb = []
     for j, bb in enumerate(boxes):
         u0, v0 = bb[0] * W / fw - fx0 * W / fw, bb[1] * H / fh - fy0 * H / fh
         u1, v1 = bb[2] * W / fw - fx0 * W / fw, bb[3] * H / fh - fy0 * H / fh
+        if cfg.get("tilt"):
+            u0, v0, u1, v1 = turned[j]
         if u0 < 0 or v0 < 0 or u1 > W or v1 > H:
             if j not in hidden:
                 hidden.append(j)
@@ -248,7 +273,7 @@ def compose(page, content_box, roll_boxes, rng, mrng, cfg, hard, frame=(960, 128
     if cap and crng.random() < cap.get("p", 1.0):   # low-resolution phone or video capture (model key `capture`)
         import model
         im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
-        data = model.phone_capture(im, crng, cap, hard, True, mrng, blur)
+        data = model.phone_capture(im, crng, model.bounded(cap, fb), hard, True, mrng, blur)
         st = dict(scene="slip_bg", background=bg["id"], fill=round(float(fill), 3), frame_scale=round(float(W / fw), 3),
                   hidden=len(hidden), blur=round(float(blur), 2), capture=True, hard=hard)
         return data, fb, sorted(hidden), st

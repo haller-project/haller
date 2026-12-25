@@ -269,6 +269,9 @@ def seedsigner_camera(r, meta, sc):
         c_lo, c_hi = MODEL.get("ss_fill_cut", [1.0, 1.12])
         fill = c_lo + (c_hi - c_lo) * u / cut_p if u < cut_p else f_lo + (f_hi - f_lo) * (u - cut_p) / (1 - cut_p)
     span = max(Wmm, Hmm * res[0] / res[1])
+    cap_det = (meta.get("layout") or {}).get("cap_det_target")
+    if cap_det:     # layouts: the framing gives the cap height at the 288 x 384 detector input
+        fill = float(np.clip(cap_det * span / (288 * meta["cap_height_mm"]), 0.35, 1.02))
     dist = float(np.clip(span / fill * focal / sensor, 100, 380))
     th = math.radians(rot)
     tgt = np.array([r.normal(0, Wmm * 0.05), r.normal(0, Hmm * 0.05), meta["thickness_mm"]])

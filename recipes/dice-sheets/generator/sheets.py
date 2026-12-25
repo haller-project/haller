@@ -35,7 +35,8 @@ TITLES = ["DICE ROLLS", "Dice rolls", "dice", "ROLLS", "Dice 1-99", "D6"]
 LAYOUTS_V4 = LAYOUTS + ("printed_grid",)
 PROBS_V4 = [0.08, 0.2, 0.1, 0.08, 0.22, 0.1, 0.22]
 
-GEN = {"v2": False, "v3": False, "v4": False, "fill": False, "tight_gap": None, "layout": None}   # set by sheet() from res; tight_gap: (lo, hi)
+GEN = {"v2": False, "v3": False, "v4": False, "fill": False, "tight_gap": None, "layout": None,
+       "commas": 0.0, "dotgrid": 0.0, "true_count": False, "layout_p": None, "kind_p": None, "rare": None, "legacy_rolls": False, "incomplete": 0.0, "row_cap": None, "irregular": None}   # set by sheet() from res; tight_gap: (lo, hi)
 # of the plain_tight gap as a share of the digit height, set by model.py (None keeps the generator's own range)
 _font_cache = {}
 _glyph_cache = {}
@@ -59,10 +60,13 @@ def font_glyph(path, ch):
     return g
 
 
-def emnist_glyph(x, y, digit, rng):
+def emnist_glyph(x, y, digit, rng, last=None):
     """Ink mask of a random EMNIST digit (byclass labels 0-9)."""
     idx = np.flatnonzero(y == digit)
-    g = x[rng.choice(idx)].astype(np.float32) / 255
+    k = int(rng.choice(idx))
+    if last is not None:
+        last[0] = k   # truth: source image of the roll (Writer.source)
+    g = x[k].astype(np.float32) / 255
     g = np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((112, 112), Image.BICUBIC), np.float32) / 255
     g = np.clip((g - 0.25) / 0.5, 0, 1)
     ys, xs = np.nonzero(g > 0.1)
@@ -74,7 +78,8 @@ def nist_glyph(nist, writer, digit, rng):
     idx = nist["by_writer"].get((writer, str(digit)))
     if idx is None or len(idx) == 0:
         idx = nist["by_char"][str(digit)]
-    return nist_mask(nist, int(idx[int(rng.integers(len(idx)))]))
+    nist["last_scan"] = int(idx[int(rng.integers(len(idx)))])   # truth: source scan of the roll (Writer.scan)
+    return nist_mask(nist, nist["last_scan"])
 
 
 def nist_mask(nist, k):
@@ -133,6 +138,8 @@ class Writer:
     def __init__(self, rng, fonts, emnist, nist=None):
         self.emnist = emnist
         self.nist, self.nist_writer = nist, None
+        self.scan = None   # NIST scan (index in glyphs.npy) of the last digit drawn, None for another source
+        self.emnist_last = [None]   # the same for EMNIST: index in the emnist file
         if nist is not None and rng.random() < 0.3:   # generator v2 (training): NIST SD19 writers
             self.kind, self.font = "nist", None
             self.nist_writer = int(nist["writers"][int(rng.integers(len(nist["writers"])))])
@@ -190,15 +197,22 @@ class Writer:
         ys, xs = np.nonzero(a > 0.1)
         return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(ys) else None
 
+    def source(self):
+        """Truth fields of the last digit drawn: scan (NIST), and emnist for an EMNIST digit."""
+        k = self.emnist_last[0]
+        return dict(scan=self.scan) if k is None else dict(scan=self.scan, emnist=k)
+
     def ink(self, ch, height, rng):
         if ch == " ":
             return None
+        self.scan, self.emnist_last[0] = None, None
         if self.kind == "font":
             g = font_glyph(self.font, ch)
         elif self.kind == "nist" and ch.isdigit():
             g = nist_glyph(self.nist, self.nist_writer, int(ch), rng)
+            self.scan = self.nist["last_scan"]
         elif ch.isdigit():
-            g = emnist_glyph(self.emnist[0], self.emnist[1], int(ch), rng)
+            g = emnist_glyph(self.emnist[0], self.emnist[1], int(ch), rng, self.emnist_last)
         else:   # EMNIST writers: letters from EMNIST byclass (10-35 capitals, 36-61 lowercase)
             k = (ord(ch.upper()) - 65 + 10) if ch.isupper() else (ord(ch) - 97 + 36) if ch.isalpha() else None
             if k is None:
@@ -215,6 +229,7 @@ class Writer:
         """Writes one character centred on (cx, cy); returns its ink box (x0, y0, x1, y1) or None."""
         if ch == "1" and self.tall_one:   # v4: one tall stroke, set lower than the other digits
             g = self.one_stroke(height, rng)
+            self.scan, self.emnist_last[0] = None, None
             cy += 0.5 * (self.one_h - 1.0) * height * rng.uniform(0.3, 1.0)
             fit = None if fit is None else fit * self.one_h
         else:
@@ -249,7 +264,13 @@ class Writer:
                 put(canvas, g, int(x) + 2, yy, self.darkness, self.color)
                 x += gw + height * spacing * 2
                 continue
-            g = self.ink(ch, height, rng)
+            if ch == ")" and self.kind != "font" and not GEN["legacy_rolls"]:   # no such glyph in the NIST and EMNIST writers: an arc
+                gh, gw = max(6, int(1.15 * height)), max(3, int(0.3 * height))
+                arc = Image.new("L", (3 * gw, 3 * gh), 0)
+                ImageDraw.Draw(arc).arc([-3 * gw, 0, 3 * gw - 4, 3 * gh - 1], -62, 62, fill=255, width=max(3, int(0.24 * height)))
+                g = np.asarray(arc.resize((gw, gh), Image.LANCZOS), np.float32) / 255
+            else:
+                g = self.ink(ch, height, rng)
             if g is None:
                 x += height * 0.4
                 continue
@@ -305,8 +326,29 @@ def squared_paper(canvas, rng, step, color, width):
     return ox, oy
 
 
+def dot_paper(canvas, rng, step, color):
+    """Dot-grid paper (notebook): a small dot at every grid crossing; returns the offset of the grid."""
+    H, W = canvas.shape[:2]
+    im = Image.fromarray((np.clip(canvas, 0, 1) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    c = tuple(int(v * 255) for v in color)
+    ox, oy = rng.uniform(0, step), rng.uniform(0, step)
+    r = rng.uniform(0.9, 1.6)
+    y = oy
+    while y < H:
+        x = ox
+        while x < W:
+            d.ellipse([x - r, y - r, x + r, y + r], fill=c)
+            x += step
+        y += step
+    canvas[:] = np.asarray(im, np.float32) / 255
+    return ox, oy
+
+
 def pen_line(canvas, p0, p1, rng, width, color, darkness):
-    """A line drawn by hand: slight bow and tremor, uneven pressure."""
+    """A line drawn by hand: slight bow and tremor, uneven pressure. Drawn and blurred inside the bounding box of the
+    line plus a margin that covers the pen width and the blur kernel: the same pixels as drawing on a page-sized
+    mask (pen_line_reference), without blurring the whole page."""
     n = max(8, int(np.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 12))
     t = np.linspace(0, 1, n)
     L = np.hypot(p1[0] - p0[0], p1[1] - p0[1])
@@ -314,17 +356,23 @@ def pen_line(canvas, p0, p1, rng, width, color, darkness):
     bow = rng.normal(0, 0.006) * L * np.sin(np.pi * t) + np.cumsum(rng.normal(0, 0.35, n))
     xs = p0[0] + (p1[0] - p0[0]) * t + nx * bow
     ys = p0[1] + (p1[1] - p0[1]) * t + ny * bow
+    fills = [int(255 * rng.uniform(0.75, 1.0)) for _ in range(n - 1)]
     H, W = canvas.shape[:2]
-    m = Image.new("L", (W, H), 0)
+    mg = int(width) + 8   # half the pen width and the support of GaussianBlur(0.6) (3 box passes, 1 pixel each)
+    bx0, by0 = max(0, int(np.floor(xs.min())) - mg), max(0, int(np.floor(ys.min())) - mg)
+    bx1, by1 = min(W, int(np.ceil(xs.max())) + mg + 1), min(H, int(np.ceil(ys.max())) + mg + 1)
+    if bx1 <= bx0 or by1 <= by0:
+        return
+    m = Image.new("L", (bx1 - bx0, by1 - by0), 0)
     d = ImageDraw.Draw(m)
     for i in range(n - 1):
-        d.line([(xs[i], ys[i]), (xs[i + 1], ys[i + 1])], fill=int(255 * rng.uniform(0.75, 1.0)), width=width)
+        d.line([(xs[i] - bx0, ys[i] - by0), (xs[i + 1] - bx0, ys[i + 1] - by0)], fill=fills[i], width=width)
     a = np.asarray(m.filter(ImageFilter.GaussianBlur(0.6)), np.float32) / 255
     ys_, xs_ = np.nonzero(a > 0)
     if len(ys_) == 0:
         return
     y0, y1, x0, x1 = ys_.min(), ys_.max() + 1, xs_.min(), xs_.max() + 1
-    put(canvas, a[y0:y1, x0:x1], int(x0), int(y0), darkness, color)
+    put(canvas, a[y0:y1, x0:x1], int(x0 + bx0), int(y0 + by0), darkness, color)
 
 
 # ---------------------------------------------------------------- layouts
@@ -368,7 +416,7 @@ def layout_hand_grid(rng, w, rolls, emnist, out):
         cx = gx0 + (c + 0.5) * cell + rng.normal(0, 0.06) * cell
         cy = gy0 + (r + 0.5) * cell + rng.normal(dy, 0.06) * cell
         b = w.write(canvas, str(rolls[i]), cx, cy, cell * hf, rng, fit=0.85 * cell)
-        out["rolls"].append(dict(v=rolls[i], box=b))
+        out["rolls"].append(dict(v=rolls[i], box=b, **w.source()))
     out["empty_boxes"] = rows * cols - len(rolls)
     if GEN["v3"]:   # labels in the same hand right next to the grid, touching or crossing its left line
         off, lh = cell * rng.uniform(-0.08, 0.2), cell * hf * rng.uniform(0.8, 1.05)
@@ -438,7 +486,7 @@ def layout_printed_grid(rng, w, rolls, emnist, out):
         cx = gx0 + (cc + 0.5) * cell + rng.normal(0, 0.07) * cell
         cy = gy0 + (r + 0.5) * cell + rng.normal(dy, 0.07) * cell
         b = w.write(canvas, str(rolls[i]), cx, cy, cell * hf, rng, fit=1.05 * cell)
-        out["rolls"].append(dict(v=rolls[i], box=b))
+        out["rolls"].append(dict(v=rolls[i], box=b, **w.source()))
     out["empty_boxes"] = rows * cols - len(rolls)
     out["grid_cells"] = [rows, cols]
     if rng.random() < 0.75:   # printed row labels outside the grid: 1, 11, 21... or 1, 2, 3...
@@ -504,7 +552,10 @@ def labels(canvas, rng, w, rows, per_row, pos, height, out, p=0.6):
 def title(canvas, rng, w, x, y, height, out, p=0.5):
     if rng.random() > p:
         return
-    b, _ = w.text(canvas, TITLES[int(rng.integers(len(TITLES)))], x, y, height, rng)
+    t = TITLES[int(rng.integers(len(TITLES)))]
+    if GEN["true_count"]:   # a count in the title is the sheet's own number of rolls (model.py: on unless legacy_defects)
+        t = t.replace("1-99", f"1-{out['n']}")
+    b, _ = w.text(canvas, t, x, y, height, rng)
     if b:
         out["text"].append(b)
 
@@ -514,7 +565,10 @@ def layout_squared(rng, w, rolls, emnist, out):
     H, W = canvas.shape[:2]
     step = rng.uniform(24, 36)   # 4-6 mm at 150 dpi
     col = [(0.55, 0.7, 0.88), (0.7, 0.7, 0.72), (0.6, 0.8, 0.7)][int(rng.integers(3))]
-    ox, oy = squared_paper(canvas, rng, step, col, 1)
+    if GEN["dotgrid"] and rng.random() < GEN["dotgrid"]:   # model key dotgrid: dot-grid paper instead of squares
+        ox, oy = dot_paper(canvas, rng, step, tuple(0.55 * v for v in col))
+    else:
+        ox, oy = squared_paper(canvas, rng, step, col, 1)
     every = int(rng.choice([1, 2], p=[0.6, 0.4]))
     per_row = int(rng.choice([10, 20] if every == 1 else [10]))
     group = 5 if rng.random() < 0.3 else 0
@@ -528,7 +582,7 @@ def layout_squared(rng, w, rolls, emnist, out):
         cx = sx + (k + 0.5) * step + rng.normal(0, 0.06) * step
         cy = sy + (row * (row_gap + 1) + 0.5) * step + rng.normal(0, 0.06) * step
         b = w.write(canvas, str(r), cx, cy, step * hf, rng)
-        out["rolls"].append(dict(v=r, box=b))
+        out["rolls"].append(dict(v=r, box=b, **w.source()))
     rows = (len(rolls) + per_row - 1) // per_row
     lo = 0.8 if not GEN["v3"] else rng.uniform(0.1, 0.8)   # v3: labels close to the first roll
     labels(canvas, rng, w, rows, per_row,
@@ -548,8 +602,17 @@ def layout_plain(rng, w, rolls, emnist, out, tight):
         line_step = rng.uniform(42, 60)
         h = min(h, line_step * 0.62)
         ruled(canvas, rng, line_step, (0.62, 0.72, 0.9), 1, margin=rng.uniform(140, 200) if rng.random() < 0.5 else None)
+    dotted = None
+    if not lined and GEN["dotgrid"] and rng.random() < GEN["dotgrid"]:   # model key dotgrid: rows follow the dots
+        dstep = rng.uniform(26, 38)
+        dotted = (dstep,) + tuple(dot_paper(canvas, rng, dstep, (0.5, 0.5, 0.55)))
+        line_step = dstep * int(rng.choice([1, 2]))
+        h = min(h, line_step * 0.62)
+    use_commas = bool(GEN["commas"]) and not tight and rng.random() < GEN["commas"]   # model key commas
     per_row = int(rng.choice([10, 20, 25] if not tight else [10, 20, 33]))
     group = int(rng.choice([0, 5, 10], p=[0.5, 0.3, 0.2])) if per_row > 10 else int(rng.choice([0, 5], p=[0.6, 0.4]))
+    if GEN["row_cap"]:   # sheet(): the rows ran past the edge of the paper, shorter rows
+        per_row = min(per_row, GEN["row_cap"])
     if tight and GEN["v3"]:   # touching and overlapping digits, more often than v2
         g0 = rng.uniform(-0.22, 0.04)
         if GEN["tight_gap"]:
@@ -563,10 +626,15 @@ def layout_plain(rng, w, rolls, emnist, out, tight):
     else:
         g0 = rng.uniform(0.3, 1.2)
         gap = lambda: h * g0 * rng.uniform(0.7, 1.3)
+        if GEN["irregular"]:   # model key irregular: uneven spacing, own draws
+            irr = np.random.default_rng([int(h * 1e6), 7806])
+            gap = lambda: h * g0 * rng.uniform(0.7, 1.3) * float(np.exp(irr.normal(0, GEN["irregular"]["pitch"])))
     x0 = rng.uniform(0.12, 0.22) * W
     y = rng.uniform(0.1, 0.18) * H
     if lined:
         y = (int(y / line_step) + 0.6) * line_step
+    if dotted:   # rows on a row of dots
+        y = dotted[2] + round((y - dotted[2]) / dotted[0]) * dotted[0]
     rows = (len(rolls) + per_row - 1) // per_row
     if y + rows * line_step > 0.95 * H:
         line_step = (0.95 * H - y) / rows
@@ -583,12 +651,18 @@ def layout_plain(rng, w, rolls, emnist, out, tight):
                 break
             if group and c and c % group == 0:
                 x += h * rng.uniform(0.6, 1.2)
-            g = w.ink(str(rolls[i]), h, rng)
+            g = w.ink(str(rolls[i]), h * (float(np.exp(irr.normal(0, GEN["irregular"]["size"]))) if GEN["irregular"] and not tight else 1.0), rng)
             gh, gw = g.shape
             yy = int(round(cy + drift * (x - x0) - gh / 2 + rng.normal(0, 0.06 * h)))
             put(canvas, g, int(x), yy, w.darkness * rng.uniform(0.85, 1.0), w.color)
-            out["rolls"].append(dict(v=rolls[i], box=[int(x), yy, int(x) + gw, yy + gh]))
-            x += gw + gap()
+            out["rolls"].append(dict(v=rolls[i], box=[int(x), yy, int(x) + gw, yy + gh], **w.source()))
+            cm = 0.0
+            if use_commas and c + 1 < per_row and i + 1 < len(rolls):   # a comma after the roll
+                xc, yb = x + gw + 0.12 * h, yy + gh
+                pen_line(canvas, (xc, yb - 0.08 * h), (xc - 0.1 * h, yb + 0.22 * h), rng, 1 if h < 34 else 2, w.color,
+                         w.darkness)
+                cm = 0.3 * h
+            x += gw + gap() + cm
             if x > 0.96 * W:
                 break
     labels(canvas, rng, w, rows, per_row, lambda r: (label_x, y + r * line_step), h * 0.85, out, p=0.4)
@@ -613,7 +687,7 @@ def layout_columns(rng, w, rolls, emnist, out):
     for i, r in enumerate(rolls):
         c, k = divmod(i, per_col)
         b = w.write(canvas, str(r), x0 + c * dx + rng.normal(0, 0.1 * h), y0 + k * dy + rng.normal(0, 0.06 * h), h, rng)
-        out["rolls"].append(dict(v=r, box=b))
+        out["rolls"].append(dict(v=r, box=b, **w.source()))
     out["order"] = "columns"
     out["empty_boxes"] = 0
     return canvas
@@ -749,7 +823,7 @@ def sheet(seed, i, split, res):
     if GEN["v3"]:
         probs = [0.1, 0.25, 0.13, 0.1, 0.3, 0.12]
     if GEN["v4"]:
-        layout = LAYOUTS_V4[int(rng.choice(len(LAYOUTS_V4), p=PROBS_V4))]
+        layout = LAYOUTS_V4[int(rng.choice(len(LAYOUTS_V4), p=GEN["layout_p"] or PROBS_V4))]
     else:
         layout = LAYOUTS[i % len(LAYOUTS)] if split == "test" else LAYOUTS[int(rng.choice(len(LAYOUTS), p=probs))]
     if GEN["layout"]:   # layout fixed by the caller (stratified test sets); the draw above keeps the random stream
@@ -757,16 +831,31 @@ def sheet(seed, i, split, res):
     n = (50, 99)[(i // len(LAYOUTS)) % 2] if split == "test" else int(rng.choice([50, 99]))
     rolls = [int(v) for v in rng.integers(1, 7, n)]
     if GEN["v3"]:   # v3: some sheets rich in "1" (thin strokes, the most missed roll) or in "5" and "6"
-        kind = rng.choice(3, p=[0.5, 0.3, 0.2])
+        kind = rng.choice(3, p=GEN["kind_p"] or ([0.5, 0.3, 0.2] if GEN["legacy_rolls"] else [1.0, 0.0, 0.0]))   # kind_p: model key roll_mix; a fair die without it
         if kind:
             p = [0.35, 0.13, 0.13, 0.13, 0.13, 0.13] if kind == 1 else [0.1, 0.1, 0.1, 0.1, 0.3, 0.3]
             rolls = [int(v) for v in rng.choice(np.arange(1, 7), n, p=p)]
+    if GEN["rare"]:   # model key rare_value: one value written lo to hi times only, own draws
+        g = np.random.default_rng([seed, i, 7802])
+        v = int(g.integers(1, 7))
+        rolls = [int(x) for x in g.choice([x for x in range(1, 7) if x != v], n)]
+        for k in g.choice(n, int(g.integers(GEN["rare"][0], GEN["rare"][1] + 1)), replace=False):
+            rolls[k] = v
+    missing = 0
+    if GEN["incomplete"]:   # model key incomplete: the last rolls are not written, own draws
+        g = np.random.default_rng([seed, i, 7804])
+        if g.random() < GEN["incomplete"]:
+            missing = int(g.integers(1, 5))
+            rolls = rolls[:-missing]
     if res.get("decoys"):   # digit crops (step 2): some rolls replaced by 0, 7, 8 or 9 (reject classes)
         rolls = [int(rng.choice([0, 7, 8, 9])) if rng.random() < res["decoys"] else v for v in rolls]
     w = Writer(rng, res["fonts"], res["emnist"], res.get("nist"))
     out = dict(seed=seed, index=i, split=split, layout=layout, n=n, order="rows", rolls=[], labels=[], text=[],
                writer=dict(kind=w.kind, font=os.path.basename(w.font) if w.font else None, slant=w.slant,
                            stroke=w.stroke, color=w.color, nist_writer=w.nist_writer))
+    if not GEN["legacy_rolls"]:   # truth: how the rolls were drawn, and how many of the n are not written
+        out["dice"] = "rare_value" if GEN["rare"] else ("fair", "rich_1", "rich_56")[int(kind) if GEN["v3"] else 0]
+        out["incomplete"] = missing
     if layout == "card":
         canvas = layout_card(rng, w, rolls, res["emnist"], res["words"], out)
     elif layout == "hand_grid":
@@ -778,8 +867,22 @@ def sheet(seed, i, split, res):
     elif layout == "printed_grid":
         canvas = layout_printed_grid(rng, w, rolls, res["emnist"], out)
     else:
-        canvas = layout_plain(rng, w, rolls, res["emnist"], out, tight=layout == "plain_tight")
+        state = rng.bit_generator.state
+        for cap in (None, 20, 10, 5):   # a row that runs past the edge of the paper: the same sheet with shorter rows
+            GEN["row_cap"], rng.bit_generator.state = cap, state
+            out.update(rolls=[], labels=[], text=[])
+            canvas = layout_plain(rng, w, rolls, res["emnist"], out, tight=layout == "plain_tight")
+            if len(out["rolls"]) == min(len(rolls), out["n"]) or GEN["legacy_rolls"]:
+                break
+        GEN["row_cap"] = None
     out["rolls"] = [r for r in out["rolls"] if r["box"] is not None]
+    if len(out["rolls"]) != min(len(rolls), out["n"]) and not GEN["legacy_rolls"]:
+        raise RuntimeError(f"sheet {seed} {i}: {len(out['rolls'])} rolls written of {len(rolls)}")
+    if not GEN["legacy_rolls"]:   # every roll on the paper
+        H, W = canvas.shape[:2]
+        off = [k for k, r in enumerate(out["rolls"]) if min(r["box"][:2]) < -2 or r["box"][2] > W + 2 or r["box"][3] > H + 2]
+        if off:
+            raise RuntimeError(f"sheet {seed} {i}: rolls {off} beyond the edge of the paper")
     seq = "".join(str(r["v"]) for r in out["rolls"])
     words = mnemonic_from_dice(seq, res["words"])
     if res.get("decoys"):

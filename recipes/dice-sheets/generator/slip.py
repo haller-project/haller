@@ -25,12 +25,22 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
         w.color = [[0.35, 0.35, 0.38], [0.15, 0.15, 0.17], [0.12, 0.16, 0.5]][int(mrng.choice(3, p=[0.45, 0.3, 0.25]))]
     if m.get("slip_nist") and w.nist is not None:   # a real hand (NIST SD19 writer) rather than a font
         w.kind, w.font = "nist", None
-        pool = w.nist.get("letter_writers", w.nist["writers"])   # model key nist_letters: writers with letters
+        lw = w.nist.get("letter_writers", w.nist["writers"])   # model key nist_letters: writers with letters
+        pool = lw if m.get("legacy_slips") else w.nist["writers"]   # roll digits: any writer of the list
         w.nist_writer = int(pool[int(mrng.integers(len(pool)))])
+        if not m.get("legacy_slips") and w.nist_writer not in lw:   # word list in the hand of a letter writer
+            w.letter_writer = int(lw[int(np.random.default_rng([int(h * 1e6), 7797]).integers(len(lw)))])
+            out["writer"]["letter_writer"] = w.letter_writer
         out["writer"]["nist_writer"] = w.nist_writer   # the truth keeps the writer id (redrawn here)
     labelled = mrng.random() < 0.2
     cols = 1 if labelled else 2 if len(rolls) > 60 else int(mrng.choice([1, 2], p=[0.35, 0.65]))
     per_line = 10 if labelled else 5
+    halves = labelled   # rows of ten with a small gap after the fifth roll
+    if not m.get("legacy_slips") and not labelled:   # share of two-column slips (own draw, twin scene kept)
+        two = np.random.default_rng([int(h * 1e6), 7798]).random() < m.get("slip_two_col", 0.25) / 0.8
+        cols = 2 if two else 1
+        if cols == 1 and len(rolls) > 60:   # a long sequence in one column: rows of ten
+            per_line, halves = 10, True
     tp = m.get("slip_template")
     trng = np.random.default_rng([int(h * 1e6), 7795])   # own draws (twin scene of a model without the key kept)
     if tp and not labelled:   # varied group sizes; size 10 = plain rows of ten without group gaps, one column
@@ -38,6 +48,7 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
         per_line = int(trng.choice(sizes, p=np.array(ps) / sum(ps)))
         if per_line >= 8:
             cols = 1
+        halves = per_line == 10 and halves
     groups = [rolls[k:k + per_line] for k in range(0, len(rolls), per_line)]
     rows = (len(groups) + cols - 1) // cols
     gap = h * mrng.uniform(0.08, 0.3)
@@ -49,6 +60,13 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
     lab_w = h * mrng.uniform(2.5, 3.0) if labelled else 0
     mx, my = h * mrng.uniform(0.6, 1.4), h * mrng.uniform(0.6, 1.2)
     hd = m.get("hand")
+    scans = []   # truth fields of the source of each roll, in order
+
+    def glyph(v, height):
+        g = despeck(w.ink(str(v), height, rng))
+        scans.append(w.source())
+        return g
+
     if hd:   # smooth size, baseline and pitch along each row (own draws)
         hrng = np.random.default_rng([int(h * 1e6), 7791])
 
@@ -59,16 +77,32 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
         sizes = [1 + wave(len(g), hrng.uniform(*hd.get("size_wave", [0.0, 0.05]))) for g in groups]
         bases = [h * wave(len(g), hrng.uniform(*hd.get("wave", [0.0, 0.06]))) for g in groups]
         pitches = [1 + wave(len(g), hrng.uniform(*hd.get("pitch_wave", [0.0, 0.06]))) for g in groups]
-        inks = [[despeck(w.ink(str(v), h * f, rng)) for v, f in zip(g, fs)] for g, fs in zip(groups, sizes)]
+        inks = [[glyph(v, h * f) for v, f in zip(g, fs)] for g, fs in zip(groups, sizes)]
     else:
-        inks = [[despeck(w.ink(str(v), h, rng)) for v in g] for g in groups]
+        inks = [[glyph(v, h) for v in g] for g in groups]
     if pitch:
         widths = [sum(max(i.shape[1] + 0.05 * h, pitch) for i in g[:-1]) + g[-1].shape[1] * 1.1 + 0.12 * pitch
-                  + (0.3 * h if labelled else 0) for g in inks]
+                  + (0.3 * h if halves else 0) for g in inks]
     else:
-        widths = [sum(i.shape[1] for i in g) + gap * (len(g) - 1) + (0.3 * h if labelled else 0) for g in inks]
-    colw = [max([widths[gi] for gi in range(len(groups)) if gi % cols == c] or [0]) for c in range(cols)]
+        widths = [sum(i.shape[1] for i in g) + gap * (len(g) - 1) + (0.3 * h if halves else 0) for g in inks]
+    steps = None
+    if hd and pitch and m.get("irregular"):   # uneven spacing: the steps of every row drawn first, the paper is as wide as they need
+        irng, steps = np.random.default_rng([int(h * 1e6), 7808]), []
+        for gi, g in enumerate(inks):
+            row = [max(a.shape[1] + 0.05 * h, a.shape[1] / 2 - b.shape[1] / 2 + pitch * pitches[gi][k] * float(np.clip(np.exp(irng.normal(0, m["irregular"]["pitch"])), 0.2, 2.5)))
+                   for k, (a, b) in enumerate(zip(g, g[1:]))]
+            steps.append(row)
+            widths[gi] = sum(row) + g[-1].shape[1] * 1.1 + (0.3 * h if halves else 0)
+    col_order = bool(m.get("slip_order")) and cols == 2 and len(groups) > 1 and \
+        np.random.default_rng([int(h * 1e6), 7796]).random() < m["slip_order"]   # own draws (twin scene kept)
+
+    def cell(gi):   # (column, row) of group gi: rows (left group, right group, next row) or whole columns
+        return divmod(gi, rows) if col_order else (gi % cols, gi // cols)
+
+    colw = [max([widths[gi] for gi in range(len(groups)) if cell(gi)[0] == c] or [0]) for c in range(cols)]
     colgap = h * mrng.uniform(1.0, 2.2)
+    if m.get("slip_colgap"):   # room for a letter or a number before the second column, own draw
+        colgap = h * np.random.default_rng([int(h * 1e6), 7799]).uniform(*m["slip_colgap"])
     colx = [mx + lab_w + sum(colw[:c]) + c * colgap for c in range(cols)]
     want_words = words is not None and mrng.random() < m.get("slip_words", 0.4)
     words_h = (13 if cols == 1 else 7) * h * 0.75 * 1.6 if want_words else 0
@@ -82,8 +116,12 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
         dots = trng.random() < tp.get("dots", 0.3)
     drift = mrng.normal(0, 0.012)
     out["layout"] = "slip"
+    if not m.get("legacy_slips"):
+        out["columns"] = cols   # truth: number of columns of groups
+    if cols == 2:
+        out["order"] = "columns" if col_order else "rows"   # truth: the order in which the two columns were written
     for gi, (g, gink) in enumerate(zip(groups, inks)):
-        c, r = gi % cols, gi // cols   # reading order: rows, left group then right group
+        c, r = cell(gi)   # reading order: rows (left group then right group) or, model key slip_order, columns
         x = colx[c] + mrng.normal(0, 0.06 * h)
         cy = my + (r + 0.6) * step + mrng.normal(0, 0.06 * h)
         if labelled:
@@ -99,17 +137,20 @@ def layout_slip(rng, mrng, w, rolls, out, words=None, m=None):
             else:
                 yy = int(round(cy + drift * (x - x0) - gh / 2 + rng.normal(0, 0.05 * h)))
             sheets.put(canvas, gl, int(x), yy, w.darkness * rng.uniform(0.85, 1.0), w.color)
-            out["rolls"].append(dict(v=int(v), box=[int(x), yy, int(x) + gwid, yy + gh]))
+            out["rolls"].append(dict(v=int(v), box=[int(x), yy, int(x) + gwid, yy + gh],
+                                     **scans[len(out["rolls"])]))
             if pitch and k + 1 < len(gink):   # next centre one pitch away (+-10 %), never touching
                 nw = gink[k + 1].shape[1]
-                if hd:
+                if steps:
+                    x += steps[gi][k]
+                elif hd:
                     u = 1 + (prng.uniform(0.9, 1.1) - 1) * hd.get("pitch_sd", 0.03) / 0.0577
                     x = max(x + gwid + 0.05 * h, x + gwid / 2 + pitch * pitches[gi][k] * u - nw / 2)
                 else:
                     x = max(x + gwid + 0.05 * h, x + gwid / 2 + pitch * prng.uniform(0.9, 1.1) - nw / 2)
             else:
                 x += gwid + gap * rng.uniform(0.7, 1.3)
-            if labelled and k == 4:
+            if halves and k == 4:
                 x += 0.3 * h
         if dots:
             w.text(canvas, ".", x + 0.1 * h, cy, h, rng)
@@ -323,15 +364,24 @@ def placemat(mrng, h, w):
     return g[..., None] * tint[None, None]
 
 
-def props(a, inside, slip_quad, mrng, roll_boxes, uu, vv):
+def props(a, inside, slip_quad, mrng, roll_boxes, uu, vv, strict=False):
     """Thumbs, device, pen over the composed frame (float RGB 0-255). Avoids hiding roll centres (at most a part
-    of one group, like the references). Returns the frame, the occluder mask and the list of props drawn."""
+    of one group, like the references); with `strict` no roll box is touched by a prop (the placement is redrawn).
+    Returns the frame, the occluder mask and the list of props drawn."""
     H, W = a.shape[:2]
     occ = np.zeros((H, W), np.float32)
     drawn = []
     centres = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in roll_boxes]
 
     def hides(mask):
+        if strict:   # rolls whose box (grown by a margin) meets the occluder
+            n = 0
+            for b in roll_boxes:
+                mg = 0.15 * max(b[2] - b[0], b[3] - b[1])
+                x0, y0 = int(np.clip(b[0] - mg, 0, W - 1)), int(np.clip(b[1] - mg, 0, H - 1))
+                x1, y1 = int(np.clip(b[2] + mg, 1, W)), int(np.clip(b[3] + mg, 1, H))
+                n += bool(x1 > x0 and y1 > y0 and mask[y0:y1, x0:x1].max() > 0.5)
+            return n
         n = 0
         for cx, cy in centres:
             xi, yi = int(np.clip(cx, 0, W - 1)), int(np.clip(cy, 0, H - 1))
@@ -361,7 +411,7 @@ def props(a, inside, slip_quad, mrng, roll_boxes, uu, vv):
             r = mrng.uniform(0.07, 0.12) * W
             tip = pt + direction * r * mrng.uniform(0.2, 1.3)
             trial, m = thumb(a.copy(), uu, vv, mrng, tip, direction, r, tone)
-            if hides(m) <= 3:
+            if hides(m) <= (0 if strict else 3):
                 a, occ = trial, np.maximum(occ, m)
                 drawn.append("thumb")
                 n_th -= 1

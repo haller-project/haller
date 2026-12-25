@@ -74,7 +74,7 @@ def layout_card(rng, w, rolls, emnist, words_list, out):
             off = cell * hf * 0.45
             cx, cy = [(cx, by1 - off), (cx, by0 + off), (bx0 + off * 0.8, cy), (bx1 - off * 0.8, cy)][side]
         b = w.write(canvas, str(rv), cx, cy, cell * hf, rng, fit=0.8 * cell)
-        out["rolls"].append(dict(v=rv, box=b))
+        out["rolls"].append(dict(v=rv, box=b, **w.source()))
     out["labels"] = labels
     out["empty_boxes"] = 10 * nrows - len(rolls)
     out["card"] = dict(own=True, cell=round(float(cell), 1), rows=nrows)

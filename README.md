@@ -45,7 +45,8 @@ Independent projects that reuse part of Haller. I have not reviewed or audited t
 ## Status: proof of concept
 
 The reading engine and the Haller-2.1 weights are complete and measured.
-The haller-2.1 weights have not yet run on the target boards. The
+The haller-2.1 weights have run on an ESP32-P4 board, not yet on a
+Raspberry Pi Zero. The
 SeedSigner integration is a proof of concept: its user experience is not
 final and it is not proposed upstream. Haller saves you typing your words;
 it does not replace reading them.
@@ -80,14 +81,17 @@ The digests are those of Haller-2.1. What Haller-2.1 changes:
   from verified to not verified. Compare every word with your plate.
 - **Paper**: no significant difference from Haller-2: 1,418 against 1,417
   exact seeds of 1,962 pages, 62 against 64 on the 98 test photos.
-- **Devices**: the haller-2.1 weights have not yet run on a Raspberry Pi
-  Zero or an ESP32-P4 board; the engine is unchanged.
+- **Devices**: on an ESP32-P4 board, 5.2 s per page and the same statuses and
+  word counts as on a PC (16 pages); not yet run on a Raspberry Pi Zero; the
+  engine is unchanged.
 - **Files**: the weights are attached to the `haller-2.1` release; the
   Haller-2 files (reader `aed55c75…`, blob `a073ef30…`) stay attached to the
   `haller-2` release.
 
-The engine computes in 16-bit integers and gave the same bits on x86, on a
-Raspberry Pi Zero and on an ESP32-P4 (measured with Haller-2).
+The engine computes in 16-bit integers and gives the same bits on x86 and on a
+Raspberry Pi Zero. On an ESP32-P4, some internal values could differ up to fork
+release 0.8.7-haller.1 (no changed word on the 16 demonstration pages; see the
+model card).
 
 **What you can rely on.** You may write two lines next to your words, both
 recommended, neither required: the master key fingerprint (BIP32, 8

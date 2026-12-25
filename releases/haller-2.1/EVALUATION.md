@@ -264,8 +264,10 @@ The networks, their sizes and the int16 format do not change: the engine runs
 exactly the same operations. The reading times of Haller-2 hold (Raspberry Pi
 Zero: 6.1 s per photo at the median on the 17 photos of the series; ESP32-P4:
 5.2 s per page on average on 16 pages; [Haller-2 evaluation, section 8](../haller-2/EVALUATION.md#8-speed)).
-They were not measured again: the haller-2.1 weights have not yet run on a
-Raspberry Pi Zero or an ESP32-P4 board.
+On an ESP32-P4 board, the haller-2.1 weights read the same 16 pages in 5.2 s per page
+on average, and every page gives the same status and the same number of words as on a
+PC. The Raspberry Pi Zero time was not measured again: the haller-2.1 weights have not
+yet run on a Raspberry Pi Zero.
 
 ## 6. Reproducibility of the weights
 

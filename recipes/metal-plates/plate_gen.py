@@ -32,6 +32,8 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 from skimage.morphology import skeletonize
 
+import layouts
+
 HERE = Path(__file__).resolve().parent
 WORDLIST = (HERE.parent.parent / "data" / "bip39_english.txt").read_text().split()   # repository data/
 MESH_PPM = 20.0   # mesh vertices per mm
@@ -319,6 +321,29 @@ def fingerprints(shape, ppm, rng, n):
     return out
 
 
+def extra_stamps(lines, font, H, rng, width, height):
+    """Lines stamped under the seed block, given by the caller (model key extra_lines = [{"text", "kind"}]): the
+    fingerprint, a check code. Same punches and cap height as the words. Returns the character list (word index -1, -2,
+    ...), and the width and height of the block with these lines."""
+    gap = H * rng.uniform(0.25, 0.6)
+    pitch = H * rng.uniform(2.3, 3.2)
+    at = rng.uniform(0.0, 1.0)              # horizontal place under the block: left to right
+    out, y = [], height - H
+    for n, line in enumerate(lines):
+        x, row = 0.0, []
+        for ch in line["text"]:
+            if ch == " ":
+                x += 2 * gap
+                continue
+            row.append((ch, x))
+            x += glyph_advance(font, ch, H) + gap * float(np.clip(rng.normal(1.0, 0.3), 0.4, 1.8))
+        x0 = max(0.0, width - (x - gap)) * at
+        y += pitch
+        out += [(ch, x0 + u, y, -1 - n, line["kind"]) for ch, u in row]
+        width = max(width, x - gap)
+    return out, width, y + H
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -380,6 +405,10 @@ def main():
         if cells_flag:
             CELL_PITCH = max(glyph_advance(font, c, H) for c in "MWHOD") + LETTER_GAP
     toks, chars, tw, th = build_layout(words, variant, rng, H, n_cols, font)
+    extra = []
+    if MODEL.get("extra_lines") and not MODEL.get("layout"):     # own stream: the words are those of the twin
+        extra, tw, th = extra_stamps(MODEL["extra_lines"], font, H,
+                                     np.random.default_rng([int(a.seed_int or 0), 6553]), tw, th)
     margin = rng.uniform(4, 9)
     hole = rng.random() < 0.45
     # Uneven margins: text block placed by eye, not centred.
@@ -398,6 +427,22 @@ def main():
         holes.append((Wmm - holes[0][0], 4.0, holes[0][2]))
     thickness = float(rng.choice([0.8, 1.0, 1.0, 1.5, 1.5, 2.0]))
     ox, oy = mx[0], my[0] + (6 if hole else 0)
+    # layout {"kind": "sticks" | "tags" | "pair"} (layouts.py): pieces with their own outline replace the plate. Own
+    # stream; absent key: draws and output unchanged.
+    lay, pieces = MODEL.get("layout"), None
+    if lay:
+        qrng = np.random.default_rng([int(a.seed_int or 0), 8231])
+        width = lambda ch, cap: glyph_advance(font, ch, cap)
+        upper = [w.upper() if variant == "full" else w[:4].upper() for w in words]
+        if lay["kind"] == "pair":
+            CELL_PITCH = None
+            stamps, pieces, Wmm, Hmm, lay_info = layouts.pair_layout(upper, variant, qrng, H, font, build_layout)
+        else:
+            stamps, pieces, Wmm, Hmm, lay_info = layouts.pieces_layout(upper, lay["kind"], qrng, H, width)
+        toks, holes, hole, ox, oy, CELL_PITCH = upper, [], True, 0.0, 0.0, None
+        chars = [(t["ch"], t["x"], t["y"], t["wi"], t["kind"]) for t in stamps]
+        # Cap height in pixels of the 288 x 384 detector input that the camera should give (generate.py).
+        lay_info["cap_det_target"] = float(qrng.uniform(4, 9)) if lay["kind"] != "pair" else None
 
     # ---- impressions at mesh resolution, detail at map resolution (computed at map res, then resampled)
     # Resolution capped for large plates (memory of the Blender job): <= 12 Mpx maps, <= 3.5 M mesh vertices.
@@ -438,7 +483,12 @@ def main():
         p1 = float(cp.get(variant, p0))
         print_nums = p1 > p0 and np.random.default_rng(int(a.seed_int or 0) + 6211).random() < (p1 - p0) / (1 - p0)
     printed = []
-    for (ch, x, y, wi, kind) in chars:
+    if lay:     # nothing printed: every mark of a layout is in its stamps
+        commercial = print_nums = False
+    raised = np.zeros((ny, nx), np.float32) if lay else None
+    for ci, (ch, x, y, wi, kind) in enumerate(chars + extra):
+        piece = stamps[ci] if lay else None
+        Hc = piece["cap"] if piece else H
         if wi not in word_drift:
             word_drift[wi] = (rng.normal(0, 0.07 * H), rng.normal(0, 0.05 * H), rng.normal(0, 0.8))
         dx, dy, drot = word_drift[wi]
@@ -448,9 +498,14 @@ def main():
         if rng.random() < 0.06 * unev * MODEL.get("light_strike_mul", 1.0):   # light strike
             D *= rng.uniform(0.3, 0.55)
         tilt = hammer_bias + rng.normal(0, 0.45 * unev * MODEL.get("tilt_sd_mul", 1.0), 2)
-        g, off = glyph_mask(font, ch, ppm, H)
+        g, off = glyph_mask(font, ch, ppm, Hc)
         if die_seed is not None:
-            g = die_distort(g, ppm, H, die_seed + ord(ch))
+            g = die_distort(g, ppm, Hc, die_seed + ord(ch))
+        if piece:
+            D *= piece["depth"]
+            if piece["mirror"]:
+                g = g[:, ::-1]
+            rot -= math.degrees(piece["ang"])     # ndimage.rotate turns counter-clockwise, piece angles clockwise
         if commercial and kind == "num":
             # Commercial plate: numbers are laser-printed, not stamped.
             if not printed or printed[-1][0] != wi:
@@ -461,6 +516,9 @@ def main():
             printed.append((wi, str(wi + 1), ox + x, oy + y))
         ccx = ox + x + dx + jx + (off[0] + g.shape[1] / 2) / ppm     # glyph centre before rotation
         ccy = oy + y + dy + jy + (off[1] + g.shape[0] / 2) / ppm
+        if piece:     # x, y of a layout stamp are the glyph centre (pair: the left edge of the letter box)
+            ccx = x + jx + (g.shape[1] / 2 / ppm + off[0] / ppm if piece.get("left") else 0.0)
+            ccy = y + jy
         g = ndimage.rotate(g, rot, reshape=True, order=1)
         gx, gy = ccx - g.shape[1] / 2 / ppm, ccy - g.shape[0] / 2 / ppm
         strikes = [(0.0, 0.0, 1.0)]
@@ -508,6 +566,9 @@ def main():
                 continue
             sl = (slice(y0c, y1c), slice(x0c, x1c))
             ls = (slice(y0c - Y0, y1c - Y0), slice(x0c - X0, x1c - X0))
+            if piece and piece["raised"]:     # struck from the other side: a raised mark on this face
+                raised[sl] = np.maximum(raised[sl], im_l[ls])
+                continue
             imp[sl] = np.maximum(imp[sl], im_l[ls])
             burr[sl] = np.maximum(burr[sl], br[ls])
             face[sl] = np.maximum(face[sl], (ridge[ls] * (d_loc[ls] > 0.01)).astype(np.float32))
@@ -529,7 +590,8 @@ def main():
 
     imp = ndimage.gaussian_filter(imp, 0.02 * ppm)    # rounded groove edge (~0.02 mm)
     burr = np.where(imp > 0.002, 0, burr)
-    sd = plate_outline(Wmm, Hmm, ppm, radius, holes)
+    sd = layouts.outline(pieces, Wmm, Hmm, ppm) if lay else plate_outline(Wmm, Hmm, ppm, radius, holes)
+    sd = sd[:ny, :nx]
     # Cut edges are not perfect: low-amplitude waviness and a few nicks.
     sd = sd + fbm((ny, nx), rng, [ny / 20, ny / 80], [0.03, 0.012])
     for _ in range(int(rng.integers(0, 4))):
@@ -549,11 +611,15 @@ def main():
         warp += sag * (u_ / 50.0) ** 2 * rng.choice([-1, 1])
         warp += rng.normal(0, 0.15) * (xx_ - Wmm / 2) * (yy_ - Hmm / 2) / 2500.0
         warp -= warp.min()
+    if lay:     # loose pieces lie flat on the table: no common bow
+        warp = np.zeros((ny, nx), np.float32)
     edge_r = rng.uniform(0.03, 0.12)
     t = np.clip(1 - sd / edge_r, 0, 1)
     edge_drop = edge_r * (1 - np.sqrt(np.clip(1 - t ** 2, 0, 1)))
     # No rounding of the top edge: on the vertex grid it produced a dashed highlight along the outline.
     height = warp - dent + burr - imp
+    if lay:
+        height = height + ndimage.gaussian_filter(raised, 0.08 * ppm)
     rv = np.random.default_rng(int(a.seed_int or 0) + 6143)    # own stream: twins stay matched
     rivet_ring = np.zeros((ny, nx), np.float32)
     if not hole and rv.random() < MODEL.get("rivet_p", 0.0):
@@ -667,7 +733,7 @@ def main():
             film = np.clip(1 - gdist / reach, 0, 1) ** 1.5 * mrng.uniform(0.12, 0.3)
             film = film * np.clip(0.6 + 0.8 * streak, 0, 1.2)
             marker = np.maximum(marker, np.clip(film + np.clip(streak - 0.55, 0, 1) * mrng.uniform(0.1, 0.35), 0, 1))
-    commercial = commercial or print_nums
+    commercial = (commercial or print_nums) and not lay
     if commercial:
         # Laser marking: thin dark rules between rows and columns, printed numbers.
         lm = Image.new("L", (nx, ny), 0)
@@ -799,6 +865,8 @@ def main():
             "marker": marker_p, **({"marker_mode": mmode} if ms is not None else {}), "commercial": commercial, "die_seed": die_seed, "mesh_ppm": mesh.shape[1] / Wmm, "map_ppm": ppm, "letters": boxes,
             "fingerprints": int(fp.max() > 0), "groove_w": groove_w, "prof_p": prof_p, "burr_amp": burr_amp,
             "burr_w": burr_w, "wear": wear, "unevenness": unev, "grime": grime_amt}
+    if lay:
+        meta["layout"] = lay_info
     (out / "plate.json").write_text(json.dumps(meta, indent=1))
     print("plate", out, variant, n_words, f"{Wmm:.1f}x{Hmm:.1f}mm", "H", round(H, 2), "font", font.name,
           "mesh", mesh.shape, "maps", maps.shape)

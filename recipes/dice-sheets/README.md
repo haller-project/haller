@@ -20,8 +20,11 @@ Everything is synthetic except the handwriting samples and the backgrounds:
   realistic tilt.
 - **Slips (60 %).** A small slip with the rolls in groups of five and often a
   numbered word list below, written onto one of 42 generated photos of a
-  blank slip held in hand or lying on a table. Rolls under a thumb or an
-  object are marked as hidden.
+  blank slip held in hand or lying on a table. The placement is drawn again
+  until no roll is under a thumb or an object (`scene_bg.allow_hidden: true`
+  allows it; such rolls are then marked as hidden).
+  The rolls come from any NIST writer of the list; the word list from a writer
+  with letters. A quarter of the slips have two columns (`slip_two_col`).
 - **Capture.** Light gradients, blur, sensor noise, and on 60 % of the slips
   a low-resolution phone or video capture (reduction, noise, denoising,
   sharpening, JPEG), then a 960 × 1280 JPEG like the camera of the device.
@@ -33,14 +36,18 @@ Everything is synthetic except the handwriting samples and the backgrounds:
 | Path | Role |
 |---|---|
 | `generate.py` | command line: stills with their truth, detector pages, digit crops |
-| `generator/` | the generator: `sheets.py` (writers, paper, layouts, camera), `model.py` (scene, slips, writer changes, configuration keys), `slip.py`, `card.py`, `scene_bg.py` (writing onto a background photo), `crops.py`, `appearance.py` (optional appearances added before the crops are cut) |
+| `generator/` | the generator: `sheets.py` (writers, paper, layouts, camera), `model.py` (scene, slips, writer changes, configuration keys), `slip.py`, `card.py`, `scene_bg.py` (writing onto a background photo), `extras.py` (key `extras`: separators, letters before groups, row labels, text beside the rolls, bars), `modes.py` (key `modes`: which of these a sheet gets), `crops.py`, `appearance.py` (optional appearances added before the crops are cut) |
 | `config/default.json` | the configuration I use (every key is described at the top of `generator/model.py`) |
+| `config/v5.json` | `default.json` plus the generator v5 keys: wider roll sizes (`roll_h`, `scene_bg.fill_log`), sheets running out of the frame (`frame_shift`), stronger camera rotation (`camera.rot_max`), two-column slips in both reading orders (`slip_order`), comma-separated rows (`commas`), dot-grid paper (`dotgrid`), weaker show-through (`show_through_scale`) |
+| `config/v6.json` | `v5.json` plus `modes` (`generator/modes.py`): separators, a letter before each group with or without printed boxes, row numbers, words beside the rolls, thick bars in grids, lines of the pen, a turned camera, uneven rows and faint pencil, each drawn per sheet with its own probability; and `uneven`: on every sheet, spacing (slips) and digit height as uneven as on real sheets |
+| `config/tight.json` | `v5.json` aimed at rows of touching digits (an experiment): mostly pages instead of slips (`slip`), a smaller gap in tight rows (`tight_gap`), no `roll_h`, and half of the sheets rich in 1s (`roll_mix`). Its `layout_p` has no effect as long as `pages_v4` is not set |
 | `backgrounds/` | 42 generated photos of a blank slip (WebP), their slip outline (`index.json`), visible-paper masks, the list of ids in use (`ok.txt`) and the prompt of each one (`prompts.json`) |
 | `make_backgrounds.py` | prompts and generation of new backgrounds |
 | `data/font_blocklist.txt` | 127 handwriting fonts not used as writers (decorative, stencil, 3D or print-like digits) |
 | `data/nist_screened_1to6.npy` | indices of the NIST digit samples 1 to 6 kept as writers' digits |
 | `data/nist_assets.sha256` | digests of the NIST files made by `prepare_nist.py` |
 | `prepare_nist.py` | NIST digits, letters and writer lists in the layout the generator reads |
+| `prepare_other_hands.py` | optional: digits of four other public collections (HWD+, DigiLeTs, UCI Pendigits, UJI Pen Characters 2) as writers of the sheets, with a list of held-out writers |
 | `fetch_print_fonts.py` | the four DejaVu fonts of the printed card |
 | `pyproject.toml`, `uv.lock` | pinned Python environment |
 
@@ -49,6 +56,13 @@ Everything is synthetic except the handwriting samples and the backgrounds:
 Python 3.12 with numpy 2.5.5, Pillow 13.0.0, opencv-python-headless
 5.1.0.95 and embit 0.8.0, pinned in `pyproject.toml` and `uv.lock`. Pillow
 draws the fonts and resizes every glyph: another version changes the pixels.
+
+The skeleton step of the NIST digits (Zhang-Suen thinning,
+`generator/thinning.py`) is a small C function compiled on first use with the
+system C compiler (`cc`) and cached under `~/.cache/haller-dice`. Without a
+compiler, or with `HALLER_THIN=numpy`, a numpy version runs instead. Both give
+the same pixels as the reference implementation (`thin_reference` in
+`generator/model.py`); the compiled one is faster.
 
 ```bash
 cd recipes/dice-sheets && uv sync && cd ../..
@@ -104,7 +118,32 @@ Every still depends only on the seed and its index. Split a large run into
 slices (`--start`, `--end`) and run one process per slice: the result is the
 same. A chunk file that already exists is skipped, so a stopped run resumes.
 The seeds above are those of my training data (8,000 detector pages, 600
-evaluation pages, crops from 3,000 stills).
+evaluation pages, crops from 3,000 stills). I made that data before the
+generator changes of 2026-12-20 to 2026-12-22 (see "Known limits"): the same
+commands now give different sheets.
+
+## Optional: writers other than NIST
+
+The digits of NIST were written on forms in the United States. To write the
+same sheets with other hands (schooled in French or German, from Turkey and
+Spain, with a marker or on a tablet):
+
+```bash
+B=$PWD/work/assets_other; mkdir -p $B
+$PY recipes/dice-sheets/prepare_other_hands.py fetch work/other     # 3.5 GB, from the original addresses
+$PY recipes/dice-sheets/prepare_other_hands.py import work/other $B
+$PY recipes/dice-sheets/prepare_other_hands.py config work/other.json
+for f in $A/*; do [ -e $B/$(basename $f) ] || ln -s $f $B/; done    # fonts, EMNIST and print fonts of step 1
+$PY recipes/dice-sheets/generate.py stills work/stills_other --assets $B --config work/other.json --seed 1 --end 8
+```
+
+`writers_train.txt` holds the 162 training writers, `writers_heldout.txt` the
+others; UJI Pen Characters is held out whole. In an experiment with my digit
+classifier, replacing 15 % of its training crops by crops of these 162
+writers lowered the errors on held-out writers of the same collections (278 to 166 per
+10,000 digits, two training runs alike) and on UJI, never seen in training
+(264 to 145). On whole sheets written by NIST writers it changed nothing
+measurable. I have not shown a gain on real dice sheets.
 
 ## Outputs and labels
 
@@ -116,8 +155,9 @@ JSON truth:
 | `seed`, `index`, `split` | what the still depends on (`split` is always `train`) |
 | `layout` | `slip`, `card`, `hand_grid`, `squared`, `plain_spaced`, `plain_tight`, `columns`, or `printed_grid` with the configuration key `pages_v4` |
 | `n`, `sequence` | number of rolls and the rolls as a string of digits, in reading order (`order`: `rows` or `columns`) |
+| `columns` | slips: number of columns of roll groups (1 or 2) |
 | `mnemonic`, `fingerprint` | the BIP39 words of the rolls as SeedSigner computes them (SHA-256 of the string; 50 rolls give 12 words, 99 give 24) and the BIP32 fingerprint of that mnemonic without passphrase |
-| `rolls` | value `v` and `box` [x0, y0, x1, y1] of every roll on the drawn sheet |
+| `rolls` | value `v`, `box` [x0, y0, x1, y1] and `scan` of every roll on the drawn sheet (`scan`: index of the NIST sample in `glyphs.npy`, null for another source; `emnist`, on sheets written with EMNIST digits: index of the image in `EMNIST.npz`); one scan is drawn many times in a large set, so count errors per scan and per writer, not only per sheet |
 | `photo.rolls` | the box of every roll in the still, in pixels, same order |
 | `photo.hidden` | indices of the rolls hidden by a thumb or an object, or cut by the frame (slips on a background photo) |
 | `photo` (other keys) | the scene (`page`, `slip_bg`: a slip written onto a background photo, `background` its id) and the capture settings drawn (zoom, perspective, blur, noise, JPEG quality, `capture` for the phone or video capture, `hard` for the harder photos) |
@@ -167,7 +207,12 @@ differ slightly from mine (see "Reproducibility").
 The generator is deterministic: the same seed, index, configuration, assets
 and library versions give the same bytes. I checked this recipe, run from a
 fresh checkout with assets fetched by the commands above, against the
-generator I used for my own training data:
+generator I used for my own training data. I made these checks with the
+generator as it was before 2026-12-20: the current defaults give different
+sheets, and the truth files have more fields. The keys `legacy_rolls`,
+`legacy_slips`, `legacy_pen`, `legacy_defects` and `scene_bg.allow_hidden`
+turn earlier behaviour back on; I have not repeated the byte comparison with
+them.
 
 - 12 stills (seed 9760, indices 0-11: 2 cards, 5 other pages, 5 slips on
   background photos) are byte-identical, JPEG and truth, when the recipe
@@ -198,19 +243,35 @@ these fonts may draw the card text differently.
   before the slip scene replaced it: slips are written by NIST writers
   (`slip_nist`), whatever `writer.kind` says. The same holds for the writer
   column of the crops metadata.
+- Before 2026-12-22, the rolls of slips were drawn only among the NIST writers
+  who also have letters (9 of the 319 writers of one held-out list, 505 of the
+  2,771 training writers), and most slips had two columns. The configuration
+  key `legacy_slips: true` restores this part of the earlier behaviour.
+- Before 2026-12-22, half of the sheets were written with a loaded die (30 % rich
+  in 1, 20 % rich in 5 and 6) and about 1 % of the sheets lacked rolls at the
+  end of rows that ran past the edge of the paper. Now the die is fair unless
+  `roll_mix` or `rare_value` is given, every roll is written, and the truth says
+  how the rolls were drawn (`dice`) and how many were left out on purpose
+  (`incomplete`). The configuration key `legacy_rolls: true` restores this
+  part of the earlier behaviour.
+- Before 2026-12-24, a NIST digit was redrawn from its skeleton alone. A loop
+  filled with ink in the scan then became a plain stroke: some clear 6s turned
+  into a bar with a hook. Now the ink thicker than the writer's own stroke is
+  kept. The configuration key `legacy_pen: true` restores the earlier drawing.
 - The stills are easier to read than real photos of dice sheets. On a small
   set of public real photos, a reader trained on this data made several
   times more digit errors than on generated slips. The remaining gap is in
   the handwriting itself (faint pencil, blurred or ghosted video frames,
   adult handwriting on slips) more than in layout or camera.
-- The slips repeat one template (two blocks of 5-digit rows and a word
-  list). Real users write in many more ways.
+- The slips repeat a few templates (one or two blocks of 5-digit groups and a
+  word list). Real users write in many more ways.
 - NIST digits come from scanned forms; some of their shapes (open 4,
   hooked 5, 6 like a C) are rare on real dice sheets. Ink is evenly grey and
   light is flat compared with real photos.
 - Only six-sided dice (digits 1-6). The camera faces the sheet (tilt up to
-  25 degrees) and the sheet is nearly upright (in-plane rotation of a few
-  degrees): rotated or curled sheets are not generated.
+  25 degrees). With `default.json` the sheet is nearly upright (in-plane
+  rotation of a few degrees); `v5.json` and `tight.json` turn it by up to 20
+  degrees, `v6.json` by up to 30. Curled sheets are not generated.
 - The NIST, EMNIST and font downloads are large (about 2.3 GB) for a
   generator of this size.
 
